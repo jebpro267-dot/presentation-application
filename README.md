@@ -1,125 +1,83 @@
-# StageDesk
+# StageDesk Web Studio
 
-StageDesk is a Windows/macOS desktop application for a single operator running
-presentations and a live production. Its three workspaces share one saved show
-and the same live cue state.
+StageDesk is a full-fledged **web-first live presentation, worship/lyric, scripture, studio compositing, and production control application** — combining the core workflows of **FreeShow / ProPresenter**, **PowerPoint**, and **OBS Studio** in a single unified operator console. It runs standalone in any modern browser and continues to work with Electron when packaged as a desktop app.
 
 ## Workspaces
 
-### Presentations & songs
+### 1. Live Desk
+- Side-by-side **On Air Slides** and **Up Next** monitors with private stage notes.
+- Transport controls (Previous, Next, Auto-Advance timer, search-filtered rundown).
+- Instant output switches: **Blackout (`B`)**, **Clear Text (`C`)**, **Clear Background**, **Clear Overlays**, **Freeze**, **Logo Screen (`L`)**, **Clear All**, and **Restore**.
+- Built-in **Live Camera Switcher** showing live thumbnails from your Cameras page — click any camera tile or press keys **`1`–`9`** to cut live.
+- Quick toggles for live layouts, element visibility, persistent overlays, and private **Stage Monitor flash messages**.
 
-- Create and edit slides, lyric cues, and scripture-text cues.
-- Import `.pptx`, UTF-8 `.txt`, and Markdown `.md` content.
-- Reorder, duplicate, delete, filter, and put cues live.
-- Edit titles, section/verse labels, text, background and text colors, alignment,
-  and font size.
-- Save and reopen projects as validated `.stagedesk.json` files.
+### 2. Cameras (Multi-Camera Management)
+- Dedicated multi-camera tally grid (**`PGM`** red / **`PVW`** green) powered by a shared `CameraHub` so one physical stream feeds Cameras, Live Desk, and Studio Mixer scenes simultaneously with zero duplicate webcam locks.
+- **Auto-Detect Webcams** (USB webcams, capture cards), plus add **Screen/Window Shares** (with optional audio routed into Studio Mixer), **Video Loops / Direct URLs**, and **Color Bars Test Feeds**.
+- Per-camera label, hardware device selector, resolution/FPS, mirror/flip, live **PTZ & exposure sliders** (`pan`/`tilt`/`zoom`/`brightness`/`contrast`/`saturation` when exposed by driver), **per-camera angle presets**, and one-click **`+ Scene`** to create a Studio Mixer scene from any camera.
 
-PowerPoint import extracts slide text into editable title/body cues. It does not
-preserve the original PowerPoint layouts, themes, images, animation, or embedded
-media. Scripture cues accept text entered or pasted by the operator; the app
-does not include a Bible text library.
+### 3. Presentations & Library
+- Unified library for **Slides**, **Songs**, **Scripture**, and **Themes**.
+- Drag-and-drop cue reordering, duplicate, delete, live trigger, search, and **Undo / Redo** (`Ctrl+Z` / `Ctrl+Y`).
+- **Song Studio**: grouped songs with Verse/Chorus/Bridge templates, author/key/BPM metadata, and **Arrangements** that expand into playback order.
+- **Scripture Browser**: includes public-domain KJV sample chapters plus a **Bible Importer** for JSON, Zefania XML, or CSV (`Book,Chapter,Verse,Text`) files, with verse-range selection and single-slide or per-verse splitting.
+- **Reusable Themes**: save styles from any cue and apply to the active slide or the entire show.
+- **Rich Cue Editor**: font family, size, weight, alignment, colors, gradients + angle, text shadow, slide transitions (`cut`, `fade`, `slide`, `zoom`), auto-advance seconds, background dim/blur, speaker notes, and image/video backgrounds (upload or pick from IndexedDB Media Bin).
+- **Importers**: `.pptx` (extracts slide text, background colors, speaker notes, and embedded images), ChordPro/OpenSong (`.cho`, `.chopro`, `.pro`, `.onsong`), `.txt`, and `.md`.
+- **Exporters**: `.stagedesk.json`, standalone offline `.html` deck, printable `.txt` cue sheet, and `.csv` rundown.
 
-### OBS Studio
+### 3. Studio Mixer & Broadcast (In-Browser Compositor)
+- Real-time **HTML5 Canvas2D Compositor** running **Studio Mode** (Preview + Program monitors, Cut, Auto-Transition, manual **T-Bar**, Fade/Cut/Wipe/Zoom transitions).
+- **Scene Collections & Source Stack**: Webcam (`getUserMedia`), Screen/Window/Tab capture (`getDisplayMedia`, including system audio), StageDesk live slide layer, Overlays layer, Image, Video, Color/Gradient, Text, and Digital Clock.
+- **Transforms, Filters & Chroma Key**: position/scale/opacity/rotation/flip, brightness/contrast/saturation/blur/grayscale/hue-rotate, and pixel-level green/blue-screen **Chroma Key**.
+- **Web Audio API Mixer**: Mic, screen audio, media bin audio cues, and test tone with **live animated VU/peak meters**, Mute, Solo, Pan, 90 Hz High-Pass, Dynamics Compressor, Master Bus limiter, and operator monitoring.
+- **Recording, Replay Buffer & Streaming**: in-browser `MediaRecorder` recording (with Pause/Resume and live byte/time counters), rolling **Replay Buffer** with one-click clip save, PNG snapshot capture, and **WebRTC WHIP** live streaming.
+- **Output Profiles**: configurable resolution, FPS, video/audio bitrate, replay window, and canvas background.
 
-Connect to a separately installed OBS Studio 28+ WebSocket server to:
+### 4. Media, Timers & Overlays
+- **IndexedDB Media Bin**: upload and persist images, videos, and audio cues locally across reloads. Assign to live slide backgrounds or play audio straight into the broadcast mixer.
+- **Timers & Clocks**: Countdown, Stopwatch, and Count-to-Target-Time with start/pause/reset/`±1m`, urgent threshold alerts, and independent Stage / Audience visibility toggles.
+- **Overlays Designer**: Lower Thirds, Scrolling News/Announcement Tickers, Badges, Banners, and Corner Logos toggled independently of slides.
+- **Private Stage Message**: instant alert banner pushed exclusively to the Stage / Confidence Monitor.
 
-- Browse and switch OBS program scenes.
-- Add and remove sources, and toggle their visibility.
-- Start and stop OBS-configured streaming and recording outputs.
-- Adjust the available OBS microphone and desktop audio input mute/volume.
-- Enable or disable studio mode and select scene transitions and duration.
-- Add the live StageDesk slide output as an OBS browser source.
+### 5. OBS Studio Bridge (Optional External Control)
+- Connect via WebSocket (`ws://127.0.0.1:4455` or `wss://` remote) to an external **OBS Studio 28+** instance for Studio Mode transitions, scenes, sources, **source filter CRUD**, **full audio mixer with live `InputVolumeMeters`**, Stream/Record/Pause/Virtual Cam/Replay Buffer, Profiles, Scene Collections, live FPS/CPU/memory stats, and one-click StageDesk Browser Source creation.
 
-The browser source is hosted on loopback by the desktop app. Add it to each OBS
-scene where presentation content should appear. The audience projector output
-and OBS browser source use the same StageDesk slide state.
+### 6. Multi-Screen Outputs & Mobile Remote
+- Real-time synced windows powered by `BroadcastChannel`, `localStorage`, Electron IPC, and optional local Node **SSE relay** (`server/web-server.mjs`):
+  - `?stage=audience` — Fullscreen audience display
+  - `?stage=monitor` — Customizable Stage / Confidence Monitor (theme, font scale, 24h clock, widget toggles)
+  - `?stage=obs` — Transparent overlay feed for OBS Browser Source
+  - `?stage=program` — Clean program mirror
+  - `?stage=remote` — Touch-friendly operator remote control
 
-### Live control
+## Running as a Web Application
 
-- Operate the cue rundown with previous, next, direct cue selection, and
-  blackout controls.
-- Switch OBS program scenes and toggle sources from the live workspace.
-- Preview a camera locally and select from the cameras exposed by the operating
-  system.
-- Use standard pan/tilt/zoom controls when the camera, driver, and operating
-  system expose those capabilities.
-- Open full-screen audience projection windows on selected connected displays.
-
-Camera preview uses the operating system's camera permissions. It is a local
-preview and is not itself the OBS program output; add and configure the camera
-as an OBS source for streaming or recording. PTZ support is limited to standard
-browser-exposed camera controls; vendor-specific PTZ, NDI, and remote camera
-protocols are not implemented.
-
-## Connecting OBS Studio
-
-1. Install and launch OBS Studio 28 or newer.
-2. In OBS, open **Tools → WebSocket Server Settings** and enable the server.
-3. Use the server address shown by OBS (typically `ws://127.0.0.1:4455`) in the
-   StageDesk OBS workspace.
-4. If OBS authentication is enabled, enter its password for the connection.
-   StageDesk uses the password to connect and does not save it.
-5. Configure and test cameras, audio devices, filters, transitions, recording
-   location, and streaming destination in OBS before going live.
-
-Unencrypted WebSocket connections are limited to this computer. Use `wss://`
-for a remote OBS server; connect only to servers and networks you trust.
-
-## Development
-
-Requirements: Node.js 20 or newer and npm.
+Requirements: Node.js 20+ and npm.
 
 ```sh
 npm install
-npm run desktop:dev
+
+# Development server (hot reload)
+npm run web
+
+# Production build + standalone web server with LAN SSE relay
+npm start
 ```
 
-Type-check and build the renderer:
+Open `http://127.0.0.1:5173/` (dev) or `http://127.0.0.1:4173/` (`npm start`).
+
+## Running Tests & Desktop Mode
 
 ```sh
-npm run build
+npm test            # Unit & stage-server tests
+npm run build       # Type-check and build dist/
+npm run desktop:dev # Optional Electron desktop shell
 ```
 
-Run unit and local presentation-server tests:
+## Browser Platform Boundaries
 
-```sh
-npm test
-```
-
-Package a Windows installer on Windows:
-
-```sh
-npm run package:win
-```
-
-Package a macOS application on macOS:
-
-```sh
-npm run package:mac
-```
-
-Code signing, macOS notarization, release publishing, and platform-specific
-hardware validation are not configured. The desktop app requires the host
-platform's graphical runtime. In Linux containers, Electron also needs its GTK,
-ATK, audio, display-server, and other platform runtime dependencies.
-
-## Scope and licensing
-
-StageDesk is an operator interface that controls an existing OBS installation;
-it does not bundle or reimplement the OBS executable or native `libobs` engine.
-OBS continues to own capture, compositing, filters, plugins, device-specific
-configuration, advanced audio, and streaming/recording implementation.
-
-The current application is **not full feature parity** with OBS Studio or
-FreeShow. Missing capabilities include a bundled cross-platform media engine,
-PowerPoint visual fidelity and media, complete song/scripture libraries,
-customized multi-screen stage layouts, device-specific PTZ/NDI support, OBS
-filter editing, the full audio mixer/meters, output profiles, and replay buffer
-controls. Configure features not exposed in StageDesk directly in OBS Studio.
-
-The OBS WebSocket client is MIT-licensed and connects to a separately installed
-OBS process. Bundling OBS/libobs would require platform-specific native builds,
-packaging, and compliance with OBS's GPL license and the licenses of bundled
-components. GPL-compatible distribution is acceptable for this project, but
-bundled OBS/libobs has not been implemented.
+- Direct raw **RTMP** TCP streaming requires an external relay or OBS Studio; in-browser live streaming uses **WebRTC WHIP** (compatible with MediaMTX, Cloudflare Stream, LiveKit, etc.) alongside the **OBS Bridge** tab.
+- Vendor-specific serial **VISCA/NDI** PTZ protocols require a local bridge; the browser natively controls standard UVC camera `pan`/`tilt`/`zoom`/`brightness` exposed by your OS/driver.
+- PowerPoint `.pptx` import extracts text, notes, solid backgrounds, and embedded images into editable cues; complex vector layouts, SmartArt, and animations are not reproduced verbatim.
+- Built-in scripture includes public-domain KJV sample chapters only; import full licensed/public-domain Bible files in JSON, XML, or CSV format.
