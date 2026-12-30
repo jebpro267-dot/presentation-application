@@ -89,9 +89,58 @@ function getLanAddresses() {
   return out;
 }
 
+function isAllowedLanHost(hostname) {
+  const h = hostname.toLowerCase();
+  if (h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "[::1]") return true;
+  const parts = h.split(".").map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return false;
+  }
+  const [a, b] = parts;
+  if (a === 10) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  return false;
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", `http://${req.headers.host || "localhost"}`);
   const pathname = url.pathname;
+
+  // LAN-only MJPEG CORS proxy so DroidCam Wi-Fi streams draw onto Canvas2D & record cleanly
+  if (pathname === "/api/droidcam-proxy" && req.method === "GET") {
+    const rawTarget = url.searchParams.get("url") || "";
+    let target;
+    try {
+      target = new URL(rawTarget);
+    } catch {
+      res.writeHead(400).end("Invalid target URL");
+      return;
+    }
+    if (target.protocol !== "http:" || !isAllowedLanHost(target.hostname)) {
+      res.writeHead(403).end("Only private LAN HTTP streams are allowed");
+      return;
+    }
+    const upstreamReq = http.request(
+      target,
+      { method: "GET", headers: { Accept: "multipart/x-mixed-replace,image/*,*/*" } },
+      (upstreamRes) => {
+        res.writeHead(upstreamRes.statusCode || 200, {
+          "Content-Type": upstreamRes.headers["content-type"] || "multipart/x-mixed-replace; boundary=frame",
+          "Cache-Control": "no-store",
+          "Access-Control-Allow-Origin": "*",
+        });
+        upstreamRes.pipe(res);
+      },
+    );
+    upstreamReq.on("error", () => {
+      if (!res.headersSent) res.writeHead(502).end("DroidCam stream unreachable");
+      else res.end();
+    });
+    req.on("close", () => upstreamReq.destroy());
+    upstreamReq.end();
+    return;
+  }
 
   if (pathname === "/api/stage/stream" && req.method === "GET") {
     setupSse(req, res, stageClients, latestStageState);

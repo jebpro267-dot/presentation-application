@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CamerasWorkspace } from "../components/CamerasWorkspace";
+import { LayoutsWorkspace } from "../components/LayoutsWorkspace";
 import { LiveWorkspace } from "../components/LiveWorkspace";
 import { MediaBinWorkspace } from "../components/MediaBinWorkspace";
 import { Modal } from "../components/Modal";
 import { ObsBridgeWorkspace } from "../components/ObsBridgeWorkspace";
+import { OutputsControlWorkspace } from "../components/OutputsControlWorkspace";
 import { OutputsWorkspace } from "../components/OutputsWorkspace";
-import { OverlaysTimersWorkspace } from "../components/OverlaysTimersWorkspace";
 import { PresentationWorkspace } from "../components/PresentationWorkspace";
 import { Sidebar, type WorkspacePage } from "../components/Sidebar";
 import { StageWindow, type StageMode } from "../components/StageWindows";
@@ -20,8 +21,10 @@ import {
 } from "../content/exportProject";
 import { BroadcastAudioEngine } from "../media/audioEngine";
 import { cameraHub } from "../media/cameraHub";
-import { createInitialProject } from "../state/defaultData";
+import type { StudioCompositor } from "../media/compositorEngine";
+import { createBlankProject, createSampleProject, createStudioSource } from "../state/defaultData";
 import { hydrateProject } from "../state/projectValidation";
+import { getActiveCollection, syncScenesMirror } from "../state/sceneHelpers";
 import {
   openStageWindow,
   publishStageState,
@@ -40,6 +43,7 @@ import {
 import { useUndoHistory } from "../state/useUndoHistory";
 import type {
   BroadcastStatus,
+  CustomScreenLayout,
   MediaAssetMeta,
   Project,
   StageState,
@@ -70,7 +74,7 @@ async function rehydrateSlideMediaUrls(project: Project): Promise<Project> {
 }
 
 function OperatorApp() {
-  const initialProject = useMemo(() => createInitialProject(), []);
+  const initialProject = useMemo(() => createBlankProject(), []);
   const {
     value: project,
     set: setProjectState,
@@ -91,6 +95,7 @@ function OperatorApp() {
   const [playingAudioIds, setPlayingAudioIds] = useState<string[]>([]);
   const [obsConnected, setObsConnected] = useState(false);
   const [broadcast, setBroadcast] = useState<BroadcastStatus>(EMPTY_BROADCAST);
+  const [compositor, setCompositor] = useState<StudioCompositor | null>(null);
   const [activeCamCount, setActiveCamCount] = useState(0);
 
   const [showProjectModal, setShowProjectModal] = useState(false);
@@ -109,7 +114,9 @@ function OperatorApp() {
   }, []);
 
   // Wire CameraHub screen audio directly into the Web Audio broadcast mixer
+  // and expose CameraHub on window so same-origin popup output windows share live streams
   useEffect(() => {
+    window.__stageDeskCameraHub = cameraHub;
     cameraHub.setAudioHooks(
       (slotId, name, stream) => {
         audioEngine.addStreamAudio(`cam-audio-${slotId}`, name, "screen", stream);
@@ -160,7 +167,19 @@ function OperatorApp() {
 
   const updateProject = useCallback(
     (updater: (current: Project) => Project, coalesceMs = 0) => {
-      setProjectState(updater, { coalesceMs });
+      setProjectState(
+        (curr) => {
+          const next = updater(curr);
+          if (
+            next.studioCollections !== curr.studioCollections ||
+            next.activeStudioCollectionId !== curr.activeStudioCollectionId
+          ) {
+            return syncScenesMirror(next);
+          }
+          return next;
+        },
+        { coalesceMs },
+      );
       setIsDirty(true);
       setSaveLabel("Saving…");
     },
@@ -195,6 +214,17 @@ function OperatorApp() {
       ? project.slides[liveIndex + 1]
       : null;
 
+  const activeCollection = useMemo(() => getActiveCollection(project), [project]);
+  const lightweightSlides = useMemo(
+    () =>
+      project.slides.map((s) =>
+        s.mediaUrl && s.mediaUrl.length > 200_000
+          ? { ...s, mediaUrl: undefined }
+          : s,
+      ),
+    [project.slides],
+  );
+
   const stageState: StageState = useMemo(
     () => ({
       projectName: project.name,
@@ -202,9 +232,10 @@ function OperatorApp() {
       sceneColor: currentScene?.color ?? "#080b0f",
       slide: liveSlide,
       nextSlide,
+      slides: lightweightSlides,
       slideNumber: liveIndex < 0 ? 0 : liveIndex + 1,
       slideCount: project.slides.length,
-      liveLayout: project.liveLayout ?? "center",
+      liveLayout: project.liveLayout,
       liveElements: project.liveElements ?? {
         title: true,
         body: true,
@@ -212,6 +243,14 @@ function OperatorApp() {
         overlays: true,
         timer: true,
       },
+      activeLayout:
+        (project.customLayouts ?? []).find((l) => l.id === project.activeLayoutId) ?? null,
+      customLayouts: project.customLayouts ?? [],
+      studioScenes: activeCollection?.scenes ?? [],
+      programSceneId: activeCollection?.programSceneId ?? "",
+      cameraBindings: project.cameraBindings ?? {},
+      cameraSlots: project.cameraSlots ?? [],
+      outputScreens: project.outputScreens ?? [],
       overlays: project.overlays ?? [],
       timers: project.timers ?? [],
       stageMessage: project.stageMessage,
@@ -223,18 +262,25 @@ function OperatorApp() {
       isStreaming: broadcast.streaming,
     }),
     [
+      activeCollection,
       broadcast.recording,
       broadcast.streaming,
       currentScene,
+      lightweightSlides,
       liveIndex,
       liveSlide,
       nextSlide,
+      project.activeLayoutId,
+      project.cameraBindings,
+      project.cameraSlots,
       project.clearState,
+      project.customLayouts,
       project.liveElements,
       project.liveLayout,
       project.logoMediaUrl,
       project.logoText,
       project.name,
+      project.outputScreens,
       project.overlays,
       project.slides.length,
       project.stageMessage,
@@ -451,14 +497,22 @@ function OperatorApp() {
 
   const createNewProject = async () => {
     const name = newProjectName.trim() || `Show ${new Date().toLocaleDateString()}`;
-    const fresh = createInitialProject(name);
-    fresh.id = crypto.randomUUID();
+    const fresh = createBlankProject(name);
     await saveProjectToDb(fresh);
     replaceWithoutHistory(fresh);
     setSavedProjects(await listProjectsFromDb());
     setNewProjectName("");
     setShowProjectModal(false);
-    notify(`Created new project "${name}".`);
+    notify(`Created blank project "${name}".`);
+  };
+
+  const loadSampleShow = async () => {
+    const sample = createSampleProject("Sample Live Show");
+    await saveProjectToDb(sample);
+    replaceWithoutHistory(sample);
+    setSavedProjects(await listProjectsFromDb());
+    setShowProjectModal(false);
+    notify("Loaded Sample Live Show — edit or delete anything freely.");
   };
 
   const switchProject = async (p: Project) => {
@@ -474,7 +528,7 @@ function OperatorApp() {
     const remaining = await listProjectsFromDb();
     setSavedProjects(remaining);
     if (project.id === id) {
-      const fallback = remaining[0] ?? createInitialProject();
+      const fallback = remaining[0] ?? createBlankProject();
       replaceWithoutHistory(await rehydrateSlideMediaUrls(hydrateProject(fallback)));
     }
     notify("Deleted project from browser storage.");
@@ -564,17 +618,59 @@ function OperatorApp() {
     notify(`Applied "${asset.name}" to live slide background.`);
   };
 
-  const overlayActiveCount = (project.overlays ?? []).filter((o) => o.active).length;
-  const runningTimerCount = (project.timers ?? []).filter((t) => t.running).length;
+  const sendLayoutToScenes = useCallback(
+    (layout: CustomScreenLayout) => {
+      const studioSceneId = crypto.randomUUID();
+      updateProject((curr) => {
+        const cols = curr.studioCollections ?? [];
+        const targetColId = curr.activeStudioCollectionId || cols[0]?.id;
+        const layoutSource = createStudioSource({
+          kind: "layout",
+          name: layout.name,
+          layoutId: layout.id,
+        });
+        const newStudioScene = {
+          id: studioSceneId,
+          name: layout.name,
+          color: "#1e3a32",
+          sources: [layoutSource],
+        };
+        const nextCollections =
+          cols.length > 0 && targetColId
+            ? cols.map((col) =>
+                col.id === targetColId
+                  ? { ...col, scenes: [...col.scenes, newStudioScene], previewSceneId: studioSceneId }
+                  : col,
+              )
+            : [
+                {
+                  id: "col-default",
+                  name: "Scenes",
+                  scenes: [newStudioScene],
+                  programSceneId: "",
+                  previewSceneId: studioSceneId,
+                },
+              ];
+        return {
+          ...curr,
+          studioCollections: nextCollections,
+          activeStudioCollectionId: targetColId || nextCollections[0].id,
+        };
+      });
+      notify(`Sent "${layout.name}" to Preview in Scenes (Studio Mixer & Live Desk synced).`);
+    },
+    [notify, updateProject],
+  );
 
   const pageMeta: Record<WorkspacePage, { eyebrow: string; title: string }> = {
     live: { eyebrow: "UNIFIED OPERATOR DESK", title: "Live Desk" },
-    cameras: { eyebrow: "MULTI-CAMERA SWITCHING · PTZ · TALLY", title: "Cameras" },
+    cameras: { eyebrow: "MULTI-CAMERA · DROIDCAM · PTZ", title: "Cameras" },
+    layouts: { eyebrow: "LAYOUTS → SCENES (DRAG & RESIZE)", title: "Layouts" },
     studio: { eyebrow: "IN-BROWSER COMPOSITOR · MIXER · RECORDER", title: "Studio Mixer" },
     presentation: { eyebrow: "SLIDES · SONGS · SCRIPTURE · THEMES", title: "Presentations" },
     media: { eyebrow: "INDEXEDDB ASSET STORAGE", title: "Media Bin" },
-    timers: { eyebrow: "COUNTDOWNS · ALERTS · LOWER THIRDS", title: "Timers & Overlays" },
-    outputs: { eyebrow: "MULTI-SCREEN · STAGE MONITOR · REMOTE", title: "Screens & Remote" },
+    "outputs-control": { eyebrow: "INDEPENDENT PER-SCREEN ROUTING", title: "Outputs" },
+    outputs: { eyebrow: "MOBILE REMOTE · QUICK LINKS · DISPLAYS", title: "Screens & Remote" },
     obs: { eyebrow: "EXTERNAL WEBSOCKET BRIDGE", title: "OBS Bridge" },
   };
 
@@ -604,11 +700,11 @@ function OperatorApp() {
           page={page}
           onSelectPage={setPage}
           slideCount={project.slides.length}
+          layoutCount={(project.customLayouts ?? []).length}
+          outputCount={(project.outputScreens ?? []).length}
           cameraActiveCount={activeCamCount}
           cameraTotalCount={(project.cameraSlots ?? []).length}
           mediaCount={mediaAssets.length}
-          overlayActiveCount={overlayActiveCount}
-          runningTimerCount={runningTimerCount}
           obsConnected={obsConnected}
           broadcast={broadcast}
           liveSlideTitle={liveSlide?.title ?? ""}
@@ -632,8 +728,22 @@ function OperatorApp() {
           {page === "live" && (
             <LiveWorkspace
               project={project}
+              compositor={compositor}
               onUpdateProject={updateProject}
               onOpenCamerasPage={() => setPage("cameras")}
+              onOpenLayoutsPage={() => setPage("layouts")}
+              onOpenPresentationPage={() => setPage("presentation")}
+              onLoadSampleShow={() => void loadSampleShow()}
+              onNotify={notify}
+            />
+          )}
+
+          {page === "layouts" && (
+            <LayoutsWorkspace
+              project={project}
+              stageState={stageState}
+              onUpdateProject={updateProject}
+              onSendLayoutToScenes={sendLayoutToScenes}
               onNotify={notify}
             />
           )}
@@ -670,16 +780,22 @@ function OperatorApp() {
             />
           )}
 
-          {page === "timers" && (
-            <OverlaysTimersWorkspace
+          {page === "outputs-control" && (
+            <OutputsControlWorkspace
               project={project}
               onUpdateProject={updateProject}
+              onOpenLayoutsPage={() => setPage("layouts")}
+              onOpenCamerasPage={() => setPage("cameras")}
               onNotify={notify}
             />
           )}
 
           {page === "outputs" && (
-            <OutputsWorkspace project={project} onUpdateProject={updateProject} onNotify={notify} />
+            <OutputsWorkspace
+              project={project}
+              onOpenOutputsPage={() => setPage("outputs-control")}
+              onNotify={notify}
+            />
           )}
 
           {/* Persistent Studio Compositor */}
@@ -690,6 +806,7 @@ function OperatorApp() {
             audioEngine={audioEngine}
             onUpdateProject={updateProject}
             onBroadcastStatus={setBroadcast}
+            onCompositorReady={setCompositor}
             onNotify={notify}
           />
 
@@ -727,9 +844,10 @@ function OperatorApp() {
           wide
         >
           <div className="modal-toolbar">
-            <input placeholder="New project name…" value={newProjectName} onChange={(e) => setNewProjectName(e.target.value)} />
-            <button className="button primary" onClick={() => void createNewProject()}>＋ Create Project</button>
-            <button className="button quiet" onClick={() => void handleOpenFile()}>Open JSON File…</button>
+            <input placeholder="New blank project name…" value={newProjectName} onChange={(e) => setNewProjectName(e.target.value)} />
+            <button className="button primary" onClick={() => void createNewProject()}>＋ Blank Project</button>
+            <button className="button" onClick={() => void loadSampleShow()}>Load Sample Show</button>
+            <button className="button quiet" onClick={() => void handleOpenFile()}>Open JSON…</button>
           </div>
           <div className="project-list">
             {savedProjects.map((p) => (
@@ -742,7 +860,7 @@ function OperatorApp() {
                   <button className="button small primary" onClick={() => void switchProject(p)}>
                     {p.id === project.id ? "Active" : "Open"}
                   </button>
-                  {p.id && savedProjects.length > 1 && (
+                  {p.id && (
                     <button className="button small quiet danger-text" onClick={() => void handleDeleteProject(p.id!)}>
                       Delete
                     </button>
@@ -804,15 +922,17 @@ export default function App() {
   const stageParam = new URLSearchParams(window.location.search).get("stage");
   if (stageParam !== null) {
     const mode: StageMode =
-      stageParam === "monitor"
-        ? "monitor"
-        : stageParam === "obs"
-          ? "obs"
-          : stageParam === "program"
-            ? "program"
-            : stageParam === "remote"
-              ? "remote"
-              : "audience";
+      stageParam === "output"
+        ? "output"
+        : stageParam === "monitor"
+          ? "monitor"
+          : stageParam === "obs"
+            ? "obs"
+            : stageParam === "program"
+              ? "program"
+              : stageParam === "remote"
+                ? "remote"
+                : "audience";
     return <StageWindow mode={mode} />;
   }
   return <OperatorApp />;

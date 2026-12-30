@@ -462,7 +462,7 @@ export function ObsBridgeWorkspace({
               </div>
               <div className="obs-scene-list">
                 {scenes.map((sc) => (
-                  <button
+                  <div
                     key={sc.uuid}
                     className={`obs-scene ${sc.name === currentScene ? "selected" : ""} ${studioMode && sc.name === previewScene ? "preview-sel" : ""}`}
                     onClick={() =>
@@ -473,10 +473,20 @@ export function ObsBridgeWorkspace({
                       )
                     }
                   >
-                    {sc.name}
+                    <span>{sc.name}</span>
                     {sc.name === currentScene && <span className="tally-pgm">PGM</span>}
                     {studioMode && sc.name === previewScene && sc.name !== currentScene && <span className="tally-pvw">PVW</span>}
-                  </button>
+                    <button
+                      className="icon-mini danger-text"
+                      title={`Remove OBS scene "${sc.name}"`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void run((c) => c.call("RemoveScene", { sceneUuid: sc.uuid }), `Removed OBS scene ${sc.name}.`);
+                      }}
+                    >
+                      ×
+                    </button>
+                  </div>
                 ))}
               </div>
               <div className="transition-controls">

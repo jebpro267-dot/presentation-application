@@ -1,13 +1,6 @@
 import type { Project } from "../types";
-import {
-  createDefaultStudioCollections,
-  defaultCameraSlots,
-  defaultOutputProfiles,
-  defaultOverlays,
-  defaultScriptures,
-  defaultThemes,
-  defaultTimers,
-} from "./defaultData";
+import { defaultOutputProfiles } from "./defaultData";
+import { syncScenesMirror } from "./sceneHelpers";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -38,8 +31,10 @@ export function isValidProject(value: unknown): value is Project {
   );
   if (!validSlides) return false;
 
+  if (typeof value.currentSceneId !== "string") return false;
   if (
-    typeof value.currentSceneId !== "string" ||
+    value.scenes.length > 0 &&
+    value.currentSceneId !== "" &&
     !value.scenes.some((s) => (s as { id: string }).id === value.currentSceneId)
   ) {
     return false;
@@ -57,20 +52,19 @@ export function isValidProject(value: unknown): value is Project {
 }
 
 export function hydrateProject(input: Project): Project {
-  const collections =
-    input.studioCollections && input.studioCollections.length > 0
-      ? input.studioCollections
-      : createDefaultStudioCollections();
+  const collections = input.studioCollections ?? [];
   const profiles =
     input.outputProfiles && input.outputProfiles.length > 0
       ? input.outputProfiles
-      : defaultOutputProfiles;
+      : [...defaultOutputProfiles];
+  const cameraSlots = input.cameraSlots ?? [];
+  const customLayouts = input.customLayouts ?? [];
+  const outputScreens = input.outputScreens ?? [];
 
-  return {
+  const hydrated: Project = {
     ...input,
     id: input.id || crypto.randomUUID(),
     updatedAt: input.updatedAt || Date.now(),
-    liveLayout: input.liveLayout ?? "center",
     liveElements: {
       title: input.liveElements?.title ?? true,
       body: input.liveElements?.body ?? true,
@@ -79,27 +73,13 @@ export function hydrateProject(input: Project): Project {
       timer: input.liveElements?.timer ?? true,
       logo: input.liveElements?.logo ?? false,
     },
-    shows:
-      input.shows && input.shows.length > 0
-        ? input.shows
-        : [
-            {
-              id: "show-main",
-              name: input.name || "Main Show",
-              date: new Date().toISOString().slice(0, 10),
-              slideIds: input.slides.map((s) => s.id),
-            },
-          ],
-    activeShowId: input.activeShowId ?? (input.shows?.[0]?.id ?? "show-main"),
+    shows: input.shows ?? [],
+    activeShowId: input.activeShowId ?? null,
     songMeta: input.songMeta ?? [],
-    scriptures:
-      input.scriptures && input.scriptures.length > 0
-        ? input.scriptures
-        : defaultScriptures,
-    themes:
-      input.themes && input.themes.length > 0 ? input.themes : defaultThemes,
-    overlays: input.overlays ?? defaultOverlays,
-    timers: input.timers ?? defaultTimers,
+    scriptures: input.scriptures ?? [],
+    themes: input.themes ?? [],
+    overlays: input.overlays ?? [],
+    timers: input.timers ?? [],
     stageMessage: input.stageMessage ?? {
       text: "",
       urgent: false,
@@ -121,29 +101,27 @@ export function hydrateProject(input: Project): Project {
       freeze: false,
       showLogo: false,
     },
-    logoText: input.logoText ?? "STAGEDESK",
+    logoText: input.logoText ?? input.name ?? "STAGEDESK",
     ptzPresets: input.ptzPresets ?? [],
-    cameraSlots:
-      input.cameraSlots && input.cameraSlots.length > 0
-        ? input.cameraSlots
-        : defaultCameraSlots,
-    programCameraId:
-      input.programCameraId !== undefined
-        ? input.programCameraId
-        : (input.cameraSlots?.[0]?.id ?? defaultCameraSlots[0].id),
-    previewCameraId:
-      input.previewCameraId !== undefined
-        ? input.previewCameraId
-        : (input.cameraSlots?.[1]?.id ?? input.cameraSlots?.[0]?.id ?? defaultCameraSlots[1].id),
+    cameraSlots,
+    programCameraId: input.programCameraId ?? null,
+    previewCameraId: input.previewCameraId ?? null,
+    cameraBindings: input.cameraBindings ?? {},
+    customLayouts,
+    activeLayoutId:
+      input.activeLayoutId && customLayouts.some((l) => l.id === input.activeLayoutId)
+        ? input.activeLayoutId
+        : null,
+    outputScreens,
     studioCollections: collections,
     activeStudioCollectionId:
       input.activeStudioCollectionId &&
       collections.some((c) => c.id === input.activeStudioCollectionId)
         ? input.activeStudioCollectionId
-        : collections[0].id,
+        : (collections[0]?.id ?? ""),
     studioTransition: input.studioTransition ?? {
       kind: "fade",
-      durationMs: 450,
+      durationMs: 400,
       studioMode: true,
     },
     outputProfiles: profiles,
@@ -153,5 +131,6 @@ export function hydrateProject(input: Project): Project {
         ? input.activeOutputProfileId
         : profiles[0].id,
   };
+  return syncScenesMirror(hydrated);
 }
 

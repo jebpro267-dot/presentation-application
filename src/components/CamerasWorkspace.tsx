@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { cameraHub, type PtzValues } from "../media/cameraHub";
+import { buildDroidCamUrl, cameraHub, type PtzValues } from "../media/cameraHub";
 import { createStudioSource } from "../state/defaultData";
+import { moveItemById } from "../state/reorder";
 import type { CameraSlot, CameraSlotKind, Project, PtzPreset, StudioScene } from "../types";
 import { CameraFeed } from "./CameraFeed";
 
@@ -21,6 +22,8 @@ export function CamerasWorkspace({
   const slots = project.cameraSlots ?? [];
   const [selectedId, setSelectedId] = useState(slots[0]?.id ?? "");
   const [urlDraft, setUrlDraft] = useState("");
+  const [dragCamId, setDragCamId] = useState<string | null>(null);
+  const [dragOverCamId, setDragOverCamId] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => cameraHub.subscribe(() => setTick((t) => t + 1)), []);
@@ -50,6 +53,7 @@ export function CamerasWorkspace({
     const nextNum = slots.length + 1;
     const labelMap: Record<CameraSlotKind, string> = {
       webcam: `Cam ${nextNum} · Webcam`,
+      droidcam: `Cam ${nextNum} · DroidCam`,
       screen: `Cam ${nextNum} · Screen Share`,
       "video-url": `Cam ${nextNum} · Video Loop`,
       "test-bars": `Cam ${nextNum} · Test Bars`,
@@ -61,6 +65,9 @@ export function CamerasWorkspace({
       deviceId,
       resolution: "1280x720",
       fps: 30,
+      droidcamHost: kind === "droidcam" ? "" : undefined,
+      droidcamPort: kind === "droidcam" ? 4747 : undefined,
+      droidcamPath: kind === "droidcam" ? "/video" : undefined,
       includeAudio: kind === "screen",
       ptzPresets: [],
     };
@@ -143,6 +150,7 @@ export function CamerasWorkspace({
     for (const slot of slots) {
       if (slot.kind === "screen") continue; // Requires explicit user gesture picker
       if (slot.kind === "video-url" && !slot.mediaUrl) continue;
+      if (slot.kind === "droidcam" && !buildDroidCamUrl(slot)) continue;
       if (cameraHub.getEntry(slot.id)?.status !== "live") {
         await cameraHub.startSlot(slot).catch(() => undefined);
       }
@@ -224,13 +232,27 @@ export function CamerasWorkspace({
             ⟳ Auto-Detect Webcams
           </button>
           <button className="button small" onClick={() => addSlot("webcam")}>＋ Webcam / Capture</button>
+          <button className="button small" onClick={() => addSlot("droidcam")}>＋ DroidCam</button>
           <button className="button small" onClick={() => addSlot("screen")}>＋ Screen Share</button>
           <button className="button small" onClick={() => addSlot("video-url")}>＋ Video Loop</button>
           <button className="button small quiet" onClick={() => addSlot("test-bars")}>＋ Test Bars</button>
         </div>
-        <div className="btn-row">
+        <div className="btn-row wrap-row">
           <button className="button small" onClick={() => void startAll()}>Start All</button>
           <button className="button small quiet" onClick={stopAll}>Stop All</button>
+          {slots.length > 0 && (
+            <button
+              className="button small quiet danger-text"
+              onClick={() => {
+                stopAll();
+                onUpdateProject((c) => ({ ...c, cameraSlots: [], programCameraId: null, previewCameraId: null, cameraBindings: {} }));
+                setSelectedId("");
+                onNotify("Removed all camera slots.");
+              }}
+            >
+              Remove All
+            </button>
+          )}
           <button className="button small quiet" onClick={onJumpToStudio}>Open Studio Mixer →</button>
         </div>
       </div>
@@ -246,7 +268,28 @@ export function CamerasWorkspace({
             return (
               <article
                 key={slot.id}
-                className={`panel-card cam-card ${isPgm ? "is-pgm" : isPvw ? "is-pvw" : ""} ${selectedSlot?.id === slot.id ? "is-selected" : ""}`}
+                draggable
+                onDragStart={() => setDragCamId(slot.id)}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragOverCamId(slot.id);
+                }}
+                onDragLeave={() => setDragOverCamId((c) => (c === slot.id ? null : c))}
+                onDrop={() => {
+                  if (dragCamId) {
+                    onUpdateProject((curr) => ({
+                      ...curr,
+                      cameraSlots: moveItemById(curr.cameraSlots ?? [], dragCamId, slot.id),
+                    }));
+                  }
+                  setDragCamId(null);
+                  setDragOverCamId(null);
+                }}
+                onDragEnd={() => {
+                  setDragCamId(null);
+                  setDragOverCamId(null);
+                }}
+                className={`panel-card cam-card draggable-item ${isPgm ? "is-pgm" : isPvw ? "is-pvw" : ""} ${selectedSlot?.id === slot.id ? "is-selected" : ""} ${dragOverCamId === slot.id ? "is-drag-over" : ""}`}
                 onClick={() => setSelectedId(slot.id)}
               >
                 <div className="cam-card-head">
@@ -293,6 +336,13 @@ export function CamerasWorkspace({
                   >
                     ＋ Scene
                   </button>
+                  <button
+                    className="icon-mini danger-text"
+                    title="Remove this camera slot"
+                    onClick={() => removeSlot(slot.id)}
+                  >
+                    ×
+                  </button>
                 </div>
               </article>
             );
@@ -334,11 +384,50 @@ export function CamerasWorkspace({
                   onChange={(e) => updateSlot(selectedSlot.id, { kind: e.target.value as CameraSlotKind })}
                 >
                   <option value="webcam">Webcam / USB Capture Card</option>
+                  <option value="droidcam">DroidCam (Phone Wi-Fi / IP)</option>
                   <option value="screen">Screen / Window / Tab Share</option>
                   <option value="video-url">Video File / Direct Stream URL</option>
                   <option value="test-bars">Color Bars Test Generator</option>
                 </select>
               </label>
+
+              {selectedSlot.kind === "droidcam" && (
+                <>
+                  <label>
+                    <span>PHONE IP ADDRESS (FROM DROIDCAM APP)</span>
+                    <input
+                      value={selectedSlot.droidcamHost ?? ""}
+                      onChange={(e) => updateSlot(selectedSlot.id, { droidcamHost: e.target.value })}
+                      placeholder="e.g. 192.168.0.105"
+                    />
+                  </label>
+                  <div className="mini-grid-2">
+                    <label>
+                      <span>PORT</span>
+                      <input
+                        type="number"
+                        value={selectedSlot.droidcamPort ?? 4747}
+                        onChange={(e) => updateSlot(selectedSlot.id, { droidcamPort: Number(e.target.value) || 4747 })}
+                      />
+                    </label>
+                    <label>
+                      <span>STREAM PATH</span>
+                      <select
+                        value={selectedSlot.droidcamPath ?? "/video"}
+                        onChange={(e) => updateSlot(selectedSlot.id, { droidcamPath: e.target.value })}
+                      >
+                        <option value="/video">/video (MJPEG)</option>
+                        <option value="/mjpegfeed">/mjpegfeed</option>
+                        <option value="/mjpegfeed?1280x720">/mjpegfeed?1280x720</option>
+                      </select>
+                    </label>
+                  </div>
+                  <code className="url-preview">{buildDroidCamUrl(selectedSlot) || "http://<phone-ip>:4747/video"}</code>
+                  <p className="hint-note">
+                    Works directly on same Wi-Fi via DroidCam&apos;s MJPEG feed. If using the DroidCam PC Client over USB/Wi-Fi, you can also select it as a regular <strong>Webcam / USB Capture Card</strong>.
+                  </p>
+                </>
+              )}
 
               {selectedSlot.kind === "webcam" && (
                 <>

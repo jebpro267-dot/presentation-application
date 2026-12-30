@@ -53,7 +53,9 @@ export function PresentationWorkspace({
   const [verseTo, setVerseTo] = useState(2);
   const [scriptureSearch, setScriptureSearch] = useState("");
   const [dragSlideId, setDragSlideId] = useState<string | null>(null);
+  const [dragOverSlideId, setDragOverSlideId] = useState<string | null>(null);
   const [newThemeName, setNewThemeName] = useState("");
+  const [editingThemeId, setEditingThemeId] = useState("");
   const importRef = useRef<HTMLInputElement>(null);
   const bibleRef = useRef<HTMLInputElement>(null);
   const bgMediaRef = useRef<HTMLInputElement>(null);
@@ -405,29 +407,72 @@ export function PresentationWorkspace({
   };
 
   const saveCurrentAsTheme = () => {
-    if (!selectedSlide) return;
     const name = newThemeName.trim() || `Theme ${(project.themes?.length ?? 0) + 1}`;
+    const base = selectedSlide;
     const theme: SlideTheme = {
       id: crypto.randomUUID(),
       name,
-      background: selectedSlide.background,
-      backgroundEnd: selectedSlide.backgroundEnd,
-      backgroundAngle: selectedSlide.backgroundAngle ?? 135,
-      textColor: selectedSlide.textColor ?? "#ffffff",
-      fontFamily: selectedSlide.fontFamily ?? FONT_OPTIONS[0].value,
-      fontWeight: selectedSlide.fontWeight ?? 600,
-      fontSize: selectedSlide.fontSize ?? 54,
-      textAlign: selectedSlide.textAlign ?? "center",
-      textShadow: selectedSlide.textShadow !== false,
-      textBoxBg: selectedSlide.textBoxBg,
-      layout: project.liveLayout ?? "center",
+      background: base?.background ?? "#17252f",
+      backgroundEnd: base?.backgroundEnd,
+      backgroundAngle: base?.backgroundAngle ?? 135,
+      textColor: base?.textColor ?? "#ffffff",
+      fontFamily: base?.fontFamily ?? FONT_OPTIONS[0].value,
+      fontWeight: base?.fontWeight ?? 600,
+      fontSize: base?.fontSize ?? 54,
+      textAlign: base?.textAlign ?? "center",
+      textShadow: base ? base.textShadow !== false : true,
+      textBoxBg: base?.textBoxBg,
+      layout: "center",
     };
     onUpdateProject((curr) => ({
       ...curr,
       themes: [theme, ...(curr.themes ?? [])],
     }));
+    setEditingThemeId(theme.id);
     setNewThemeName("");
-    onNotify(`Saved theme "${name}".`);
+    onNotify(`Created theme "${name}".`);
+  };
+
+  const updateTheme = (id: string, patch: Partial<SlideTheme>) => {
+    onUpdateProject(
+      (curr) => ({
+        ...curr,
+        themes: (curr.themes ?? []).map((t) => (t.id === id ? { ...t, ...patch } : t)),
+      }),
+      200,
+    );
+  };
+
+  const deleteTheme = (id: string) => {
+    onUpdateProject((curr) => ({
+      ...curr,
+      themes: (curr.themes ?? []).filter((t) => t.id !== id),
+    }));
+    if (editingThemeId === id) setEditingThemeId("");
+    onNotify("Deleted theme.");
+  };
+
+  const deleteSongGroup = (groupName: string) => {
+    onUpdateProject((curr) => {
+      const remaining = curr.slides.filter((s) => !(s.kind === "song" && songGroupName(s) === groupName));
+      return {
+        ...curr,
+        slides: remaining,
+        songMeta: (curr.songMeta ?? []).filter((m) => m.groupName !== groupName),
+        liveSlideId: curr.liveSlideId && !remaining.some((s) => s.id === curr.liveSlideId) ? (remaining[0]?.id ?? null) : curr.liveSlideId,
+      };
+    });
+    setSelectedSongGroup("");
+    onNotify(`Deleted song "${groupName}".`);
+  };
+
+  const deletePassage = (id: string) => {
+    onUpdateProject((curr) => ({
+      ...curr,
+      scriptures: (curr.scriptures ?? []).filter((p) => p.id !== id),
+    }));
+    if (selectedPassageId === id) setSelectedPassageId("");
+    onNotify("Removed scripture chapter.");
   };
 
   const updateSongMeta = (groupName: string, patch: Partial<SongMeta>) => {
@@ -563,13 +608,23 @@ export function PresentationWorkspace({
                     key={slide.id}
                     draggable
                     onDragStart={() => setDragSlideId(slide.id)}
-                    onDragOver={(e) => e.preventDefault()}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setDragOverSlideId(slide.id);
+                    }}
+                    onDragLeave={() => setDragOverSlideId((c) => (c === slide.id ? null : c))}
                     onDrop={() => {
                       if (dragSlideId) reorderSlides(dragSlideId, slide.id);
                       setDragSlideId(null);
+                      setDragOverSlideId(null);
                     }}
-                    className={`cue-card ${isSelected ? "selected" : ""} ${isLive ? "on-air" : ""}`}
+                    onDragEnd={() => {
+                      setDragSlideId(null);
+                      setDragOverSlideId(null);
+                    }}
+                    className={`cue-card draggable-item ${isSelected ? "selected" : ""} ${isLive ? "on-air" : ""} ${dragOverSlideId === slide.id ? "is-drag-over" : ""}`}
                   >
+                    <span className="drag-grip" aria-hidden="true" style={{ paddingLeft: 5 }}>⋮⋮</span>
                     <button className="cue-card-main" onClick={() => setSelectedSlideId(slide.id)}>
                       <div className="cue-thumb">
                         <SlideRenderer slide={slide} compact />
@@ -614,7 +669,10 @@ export function PresentationWorkspace({
                 <div className="song-meta-panel">
                   <div className="strip-header">
                     <strong>SONG DETAILS · {gName}</strong>
-                    <button className="link-btn" onClick={() => addArrangement(gName)}>＋ Arrangement</button>
+                    <div className="btn-row">
+                      <button className="link-btn" onClick={() => addArrangement(gName)}>＋ Arrangement</button>
+                      <button className="link-btn danger-text" onClick={() => deleteSongGroup(gName)}>Delete Song</button>
+                    </div>
                   </div>
                   <div className="mini-grid-3">
                     <label><span>AUTHOR</span><input value={activeSongMeta?.author ?? ""} onChange={(e) => updateSongMeta(gName, { author: e.target.value })} placeholder="Composer" /></label>
@@ -624,9 +682,22 @@ export function PresentationWorkspace({
                   {(activeSongMeta?.arrangements ?? []).map((arr) => (
                     <div className="arrangement-row" key={arr.id}>
                       <span>{arr.name} ({arr.order.length} cues)</span>
-                      <button className="button small quiet" onClick={() => applyArrangementOrder(gName, arr.order)}>
-                        Expand
-                      </button>
+                      <div className="btn-row">
+                        <button className="button small quiet" onClick={() => applyArrangementOrder(gName, arr.order)}>
+                          Expand
+                        </button>
+                        <button
+                          className="icon-mini danger-text"
+                          title="Delete arrangement"
+                          onClick={() =>
+                            updateSongMeta(gName, {
+                              arrangements: (activeSongMeta?.arrangements ?? []).filter((a) => a.id !== arr.id),
+                            })
+                          }
+                        >
+                          ×
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -660,19 +731,32 @@ export function PresentationWorkspace({
             </p>
             <div className="passage-chips">
               {filteredScriptures.map((p) => (
+                <div key={p.id} className={`passage-chip ${activePassage?.id === p.id ? "active" : ""}`} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <button
+                    style={{ border: 0, background: "transparent", padding: 0, textAlign: "left", cursor: "pointer" }}
+                    onClick={() => {
+                      setSelectedPassageId(p.id);
+                      setVerseFrom(p.verses[0]?.verse ?? 1);
+                      setVerseTo(p.verses[Math.min(1, p.verses.length - 1)]?.verse ?? 1);
+                    }}
+                  >
+                    <strong style={{ display: "block" }}>{p.book} {p.chapter}</strong>
+                    <small>{p.translation}</small>
+                  </button>
+                  <button className="icon-mini danger-text" title="Delete chapter" onClick={() => deletePassage(p.id)}>×</button>
+                </div>
+              ))}
+              {scriptures.length > 0 && (
                 <button
-                  key={p.id}
-                  className={`passage-chip ${activePassage?.id === p.id ? "active" : ""}`}
+                  className="button small quiet danger-text"
                   onClick={() => {
-                    setSelectedPassageId(p.id);
-                    setVerseFrom(p.verses[0]?.verse ?? 1);
-                    setVerseTo(p.verses[Math.min(1, p.verses.length - 1)]?.verse ?? 1);
+                    onUpdateProject((c) => ({ ...c, scriptures: [] }));
+                    setSelectedPassageId("");
                   }}
                 >
-                  <strong>{p.book} {p.chapter}</strong>
-                  <small>{p.translation}</small>
+                  Clear All
                 </button>
-              ))}
+              )}
             </div>
             {activePassage && (
               <div className="verse-picker">
@@ -721,12 +805,12 @@ export function PresentationWorkspace({
                 onChange={(e) => setNewThemeName(e.target.value)}
               />
               <button className="button small primary" onClick={saveCurrentAsTheme}>
-                Save from selected
+                {selectedSlide ? "＋ Save / New Theme" : "＋ New Theme"}
               </button>
             </div>
             <div className="theme-grid">
               {(project.themes ?? []).map((theme) => (
-                <div className="theme-card" key={theme.id}>
+                <div className={`theme-card ${editingThemeId === theme.id ? "selected" : ""}`} key={theme.id} onClick={() => setEditingThemeId(theme.id)} style={{ cursor: "pointer" }}>
                   <div
                     className="theme-swatch"
                     style={{
@@ -738,15 +822,49 @@ export function PresentationWorkspace({
                     }}
                   >
                     <strong>{theme.name}</strong>
-                    <small>{theme.layout}</small>
+                    <small>{theme.fontSize}px · {theme.textAlign}</small>
                   </div>
-                  <div className="theme-actions">
-                    <button className="button small" onClick={() => applyTheme(theme, false)}>Apply cue</button>
-                    <button className="button small quiet" onClick={() => applyTheme(theme, true)}>Apply all</button>
+                  <div className="theme-actions" onClick={(e) => e.stopPropagation()}>
+                    <button className="button small" onClick={() => applyTheme(theme, false)}>Cue</button>
+                    <button className="button small quiet" onClick={() => applyTheme(theme, true)}>All</button>
+                    <button className="icon-mini danger-text" title="Delete theme" onClick={() => deleteTheme(theme.id)}>×</button>
                   </div>
                 </div>
               ))}
             </div>
+            {(project.themes ?? []).length === 0 && (
+              <p className="empty-state">No themes yet. Click <strong>＋ New Theme</strong> to create your first reusable presentation theme.</p>
+            )}
+            {(() => {
+              const t = (project.themes ?? []).find((x) => x.id === editingThemeId);
+              if (!t) return null;
+              return (
+                <div className="song-meta-panel">
+                  <div className="strip-header">
+                    <strong>EDIT THEME</strong>
+                    <button className="link-btn danger-text" onClick={() => deleteTheme(t.id)}>Delete</button>
+                  </div>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 3, marginBottom: 6 }}>
+                    <span style={{ font: "8px var(--mono)", color: "var(--muted)" }}>NAME</span>
+                    <input value={t.name} onChange={(e) => updateTheme(t.id, { name: e.target.value })} />
+                  </label>
+                  <div className="mini-grid-3">
+                    <label className="color-cell"><span>BG 1</span><input type="color" value={t.background} onChange={(e) => updateTheme(t.id, { background: e.target.value })} /></label>
+                    <label className="color-cell"><span>BG 2</span><input type="color" value={t.backgroundEnd ?? t.background} onChange={(e) => updateTheme(t.id, { backgroundEnd: e.target.value })} /></label>
+                    <label className="color-cell"><span>TEXT</span><input type="color" value={t.textColor} onChange={(e) => updateTheme(t.id, { textColor: e.target.value })} /></label>
+                    <label><span>SIZE</span><input type="number" min={16} max={120} value={t.fontSize} onChange={(e) => updateTheme(t.id, { fontSize: Math.max(16, Math.min(120, Number(e.target.value) || 48)) })} /></label>
+                    <label><span>ALIGN</span><select value={t.textAlign} onChange={(e) => updateTheme(t.id, { textAlign: e.target.value as SlideTheme["textAlign"] })}><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label>
+                    <label><span>ANGLE</span><input type="number" min={0} max={360} value={t.backgroundAngle ?? 135} onChange={(e) => updateTheme(t.id, { backgroundAngle: Number(e.target.value) || 0 })} /></label>
+                  </div>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 3, marginTop: 6 }}>
+                    <span style={{ font: "8px var(--mono)", color: "var(--muted)" }}>FONT</span>
+                    <select value={t.fontFamily} onChange={(e) => updateTheme(t.id, { fontFamily: e.target.value })}>
+                      {FONT_OPTIONS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
+                    </select>
+                  </label>
+                </div>
+              );
+            })()}
           </div>
         )}
       </section>

@@ -4,6 +4,7 @@ import { BroadcastAudioEngine, linearToDb } from "../media/audioEngine";
 import { cameraHub } from "../media/cameraHub";
 import { StudioCompositor } from "../media/compositorEngine";
 import { createStudioSource } from "../state/defaultData";
+import { moveItemById } from "../state/reorder";
 import { formatBytes } from "../state/storage";
 import type {
   AudioChannelState,
@@ -24,6 +25,7 @@ type StudioWorkspaceProps = {
   audioEngine: BroadcastAudioEngine;
   onUpdateProject: (updater: (p: Project) => Project, coalesceMs?: number) => void;
   onBroadcastStatus: (status: BroadcastStatus) => void;
+  onCompositorReady?: (compositor: StudioCompositor | null) => void;
   onNotify: (msg: string) => void;
 };
 
@@ -42,6 +44,7 @@ export function StudioWorkspace({
   audioEngine,
   onUpdateProject,
   onBroadcastStatus,
+  onCompositorReady,
   onNotify,
 }: StudioWorkspaceProps) {
   const programCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -66,6 +69,10 @@ export function StudioWorkspace({
   const previewScene = activeCollection?.scenes.find((s) => s.id === activeCollection.previewSceneId) ?? programScene;
 
   const [selectedSourceId, setSelectedSourceId] = useState<string>("");
+  const [dragSceneId, setDragSceneId] = useState<string | null>(null);
+  const [dragOverSceneId, setDragOverSceneId] = useState<string | null>(null);
+  const [dragSourceId, setDragSourceId] = useState<string | null>(null);
+  const [dragOverSourceId, setDragOverSourceId] = useState<string | null>(null);
   const [, setCamTick] = useState(0);
   const cameraSlots = project.cameraSlots ?? [];
   useEffect(() => cameraHub.subscribe(() => setCamTick((t) => t + 1)), []);
@@ -112,8 +119,10 @@ export function StudioWorkspace({
       (fps, dropped) => setFpsStats({ fps, dropped }),
     );
     compositorRef.current = comp;
+    onCompositorReady?.(comp);
     comp.start();
     return () => {
+      onCompositorReady?.(null);
       comp.dispose();
       compositorRef.current = null;
     };
@@ -226,17 +235,27 @@ export function StudioWorkspace({
       id: crypto.randomUUID(),
       name: `Scene ${(activeCollection?.scenes.length ?? 0) + 1}`,
       color: "#22384c",
-      sources: [
-        createStudioSource({ kind: "color", name: "Backdrop", color: "#14202b", colorEnd: "#0a0f15" }),
-        createStudioSource({ kind: "slide", name: "Live Slide Layer" }),
-      ],
+      sources: [],
     };
+    if (!activeCollection) {
+      const colId = crypto.randomUUID();
+      onUpdateProject((curr) => ({
+        ...curr,
+        studioCollections: [
+          ...(curr.studioCollections ?? []),
+          { id: colId, name: "Collection 1", scenes: [sc], programSceneId: sc.id, previewSceneId: sc.id },
+        ],
+        activeStudioCollectionId: colId,
+      }));
+      onNotify(`Created collection and blank scene "${sc.name}".`);
+      return;
+    }
     mutateCollection((scenes, programId) => ({
       scenes: [...scenes, sc],
       programSceneId: programId,
       previewSceneId: sc.id,
     }));
-    onNotify(`Created studio scene "${sc.name}".`);
+    onNotify(`Created blank studio scene "${sc.name}".`);
   };
 
   const addSource = (kind = newSourceKind, customName = newSourceName) => {
@@ -478,21 +497,78 @@ export function StudioWorkspace({
           name: `Collection ${(curr.studioCollections?.length ?? 0) + 1}`,
           programSceneId: sId,
           previewSceneId: sId,
-          scenes: [
-            {
-              id: sId,
-              name: "Main Scene",
-              color: "#22384c",
-              sources: [
-                createStudioSource({ kind: "color", name: "Backdrop", color: "#14202b", colorEnd: "#0a0f15" }),
-                createStudioSource({ kind: "slide", name: "Live Slide Layer" }),
-              ],
-            },
-          ],
+          scenes: [{ id: sId, name: "Scene 1", color: "#22384c", sources: [] }],
         },
       ],
       activeStudioCollectionId: newColId,
     }));
+  };
+
+  const deleteScene = (sceneId: string) => {
+    if (!activeCollection) return;
+    const sc = activeCollection.scenes.find((s) => s.id === sceneId);
+    if (sc) {
+      sc.sources.forEach((src) => {
+        compositorRef.current?.detachStream(src.id);
+        audioEngine.removeChannel(`src-audio-${src.id}`);
+      });
+    }
+    mutateCollection((scenes, programId, previewId) => {
+      const remaining = scenes.filter((s) => s.id !== sceneId);
+      return {
+        scenes: remaining,
+        programSceneId: programId === sceneId ? (remaining[0]?.id ?? "") : programId,
+        previewSceneId: previewId === sceneId ? (remaining[0]?.id ?? "") : previewId,
+      };
+    });
+    onNotify("Removed scene.");
+  };
+
+  const deleteCollection = (colId: string) => {
+    onUpdateProject((curr) => {
+      const remaining = (curr.studioCollections ?? []).filter((c) => c.id !== colId);
+      return {
+        ...curr,
+        studioCollections: remaining,
+        activeStudioCollectionId: curr.activeStudioCollectionId === colId ? (remaining[0]?.id ?? "") : curr.activeStudioCollectionId,
+      };
+    });
+    onNotify("Removed scene collection.");
+  };
+
+  const addOutputProfile = () => {
+    const p: OutputProfile = {
+      id: crypto.randomUUID(),
+      name: `Profile ${profiles.length + 1}`,
+      width: 1920,
+      height: 1080,
+      fps: 30,
+      videoBitrateKbps: 6000,
+      audioBitrateKbps: 160,
+      format: "video/webm;codecs=vp9,opus",
+      replayBufferSec: 30,
+      canvasBg: "#000000",
+    };
+    onUpdateProject((c) => ({
+      ...c,
+      outputProfiles: [...(c.outputProfiles ?? []), p],
+      activeOutputProfileId: p.id,
+    }));
+  };
+
+  const deleteOutputProfile = (id: string) => {
+    if (profiles.length <= 1) {
+      onNotify("At least one output profile is required for the canvas resolution.");
+      return;
+    }
+    onUpdateProject((c) => {
+      const remaining = (c.outputProfiles ?? []).filter((p) => p.id !== id);
+      return {
+        ...c,
+        outputProfiles: remaining,
+        activeOutputProfileId: c.activeOutputProfileId === id ? remaining[0].id : c.activeOutputProfileId,
+      };
+    });
   };
 
   return (
@@ -647,28 +723,68 @@ export function StudioWorkspace({
               {collections.map((c) => (
                 <option key={c.id} value={c.id}>{c.name}</option>
               ))}
+              {collections.length === 0 && <option value="">No collections</option>}
             </select>
             <button className="button small quiet" onClick={addCollection} title="New Scene Collection">＋</button>
+            {activeCollection && (
+              <button className="button small quiet danger-text" onClick={() => deleteCollection(activeCollection.id)} title="Delete Scene Collection">×</button>
+            )}
           </div>
           <div className="dock-list">
             {(activeCollection?.scenes ?? []).map((sc) => {
               const isPgm = sc.id === programScene?.id;
               const isPvw = sc.id === previewScene?.id;
               return (
-                <button
+                <div
                   key={sc.id}
-                  className={`dock-item ${isPgm ? "pgm" : isPvw ? "pvw" : ""}`}
+                  draggable
+                  onDragStart={() => setDragSceneId(sc.id)}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragOverSceneId(sc.id);
+                  }}
+                  onDragLeave={() => setDragOverSceneId((c) => (c === sc.id ? null : c))}
+                  onDrop={() => {
+                    if (dragSceneId) {
+                      mutateCollection((scenes, pgm, pvw) => ({
+                        scenes: moveItemById(scenes, dragSceneId, sc.id),
+                        programSceneId: pgm,
+                        previewSceneId: pvw,
+                      }));
+                    }
+                    setDragSceneId(null);
+                    setDragOverSceneId(null);
+                  }}
+                  onDragEnd={() => {
+                    setDragSceneId(null);
+                    setDragOverSceneId(null);
+                  }}
+                  className={`dock-item draggable-item ${isPgm ? "pgm" : isPvw ? "pvw" : ""} ${dragOverSceneId === sc.id ? "is-drag-over" : ""}`}
                   onClick={() => selectScene(sc.id)}
                 >
+                  <span className="drag-grip" aria-hidden="true">⋮⋮</span>
                   <span className="dock-swatch" style={{ background: sc.color }} />
                   <strong>{sc.name}</strong>
                   <span className="dock-tags">
                     {isPgm && <i className="tally-pgm">PGM</i>}
                     {isPvw && transition.studioMode && !isPgm && <i className="tally-pvw">PVW</i>}
                   </span>
-                </button>
+                  <button
+                    className="icon-mini danger-text"
+                    title="Delete scene"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      deleteScene(sc.id);
+                    }}
+                  >
+                    ×
+                  </button>
+                </div>
               );
             })}
+            {(activeCollection?.scenes ?? []).length === 0 && (
+              <p className="empty-state">No scenes yet. Add one here or send a layout from Layouts.</p>
+            )}
           </div>
         </section>
 
@@ -680,6 +796,7 @@ export function StudioWorkspace({
           </div>
           <div className="add-source-row">
             <select value={newSourceKind} onChange={(e) => setNewSourceKind(e.target.value as StudioSourceKind)}>
+              <option value="layout">Custom Layout</option>
               <option value="camera">Webcam / Capture</option>
               <option value="screen">Screen / Window</option>
               <option value="slide">StageDesk Slides</option>
@@ -714,9 +831,36 @@ export function StudioWorkspace({
               return (
                 <div
                   key={src.id}
-                  className={`source-row ${selectedSource?.id === src.id ? "selected" : ""}`}
+                  draggable
+                  onDragStart={() => setDragSourceId(src.id)}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragOverSourceId(src.id);
+                  }}
+                  onDragLeave={() => setDragOverSourceId((c) => (c === src.id ? null : c))}
+                  onDrop={() => {
+                    if (dragSourceId && activeEditScene) {
+                      mutateCollection((scenes, pgm, pvw) => ({
+                        scenes: scenes.map((sc) =>
+                          sc.id === activeEditScene.id
+                            ? { ...sc, sources: moveItemById(sc.sources, dragSourceId, src.id) }
+                            : sc,
+                        ),
+                        programSceneId: pgm,
+                        previewSceneId: pvw,
+                      }));
+                    }
+                    setDragSourceId(null);
+                    setDragOverSourceId(null);
+                  }}
+                  onDragEnd={() => {
+                    setDragSourceId(null);
+                    setDragOverSourceId(null);
+                  }}
+                  className={`source-row draggable-item ${selectedSource?.id === src.id ? "selected" : ""} ${dragOverSourceId === src.id ? "is-drag-over" : ""}`}
                   onClick={() => setSelectedSourceId(src.id)}
                 >
+                  <span className="drag-grip" aria-hidden="true">⋮⋮</span>
                   <button
                     className={`icon-mini ${src.visible ? "on" : ""}`}
                     title="Toggle visibility"
@@ -864,12 +1008,17 @@ export function StudioWorkspace({
             <div className="inspector-body">
               <label>
                 <span>OUTPUT PROFILE</span>
-                <select
-                  value={activeProfile.id}
-                  onChange={(e) => onUpdateProject((c) => ({ ...c, activeOutputProfileId: e.target.value }))}
-                >
-                  {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </select>
+                <div className="btn-row">
+                  <select
+                    style={{ flex: 1 }}
+                    value={activeProfile.id}
+                    onChange={(e) => onUpdateProject((c) => ({ ...c, activeOutputProfileId: e.target.value }))}
+                  >
+                    {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </select>
+                  <button className="button small quiet" title="New profile" onClick={addOutputProfile}>＋</button>
+                  <button className="button small quiet danger-text" title="Delete profile" onClick={() => deleteOutputProfile(activeProfile.id)}>×</button>
+                </div>
               </label>
               <div className="mini-grid-2">
                 <label><span>WIDTH</span><input type="number" value={activeProfile.width} onChange={(e) => onUpdateProject((c) => ({ ...c, outputProfiles: profiles.map((p) => p.id === activeProfile.id ? { ...p, width: Math.max(320, Number(e.target.value) || 1280) } : p) }))} /></label>
@@ -901,6 +1050,20 @@ export function StudioWorkspace({
                 <button className="button small quiet" onClick={() => updateSource(selectedSource.id, { flipX: !selectedSource.flipX })}>Flip H</button>
                 <button className="button small quiet" onClick={() => updateSource(selectedSource.id, { flipY: !selectedSource.flipY })}>Flip V</button>
               </div>
+              {selectedSource.kind === "layout" && (
+                <label>
+                  <span>LINKED CUSTOM LAYOUT</span>
+                  <select
+                    value={selectedSource.layoutId ?? ""}
+                    onChange={(e) => updateSource(selectedSource.id, { layoutId: e.target.value || undefined })}
+                  >
+                    <option value="">Choose layout…</option>
+                    {(project.customLayouts ?? []).map((l) => (
+                      <option key={l.id} value={l.id}>{l.name}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
               {(selectedSource.kind === "camera" || selectedSource.kind === "screen") && (
                 <label>
                   <span>BOUND CAMERA SLOT (SHARED)</span>

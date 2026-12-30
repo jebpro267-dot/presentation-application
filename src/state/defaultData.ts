@@ -1,6 +1,10 @@
 import type {
   CameraSlot,
+  CustomScreenLayout,
+  LayoutRegion,
+  LayoutRegionKind,
   OutputProfile,
+  OutputScreen,
   OverlayItem,
   Project,
   ScripturePassage,
@@ -47,157 +51,69 @@ export function createStudioSource(
   };
 }
 
-export const defaultThemes: SlideTheme[] = [
-  {
-    id: "theme-slate-emerald",
-    name: "Studio Slate",
-    background: "#17252f",
-    backgroundEnd: "#0f1722",
-    backgroundAngle: 135,
+export function createLayoutRegion(
+  kind: LayoutRegionKind,
+  overrides: Partial<LayoutRegion> = {},
+): LayoutRegion {
+  const baseLabel: Record<LayoutRegionKind, string> = {
+    presentation: "Presentation",
+    "presentation-title": "Slide Title",
+    "presentation-body": "Slide Body",
+    camera: "Camera Slot",
+    "screen-share": "Screen Share",
+    logo: "Logo",
+    media: "Image / Video",
+    text: "Presentation Text",
+    clock: "Wall Clock",
+    timer: "Timer",
+    overlays: "Overlays",
+    notes: "Stage Notes",
+    "next-slide": "Next Slide",
+    "stage-message": "Stage Alert",
+    color: "Color Box",
+  };
+  return {
+    id: crypto.randomUUID(),
+    label: overrides.label ?? baseLabel[kind],
+    kind,
+    x: 10,
+    y: 10,
+    width: 45,
+    height: 45,
+    zIndex: 1,
+    visible: true,
+    locked: false,
+    opacity: 1,
+    rotation: 0,
+    borderRadius: 0,
+    padding: kind === "logo" ? 1 : 3,
+    fit: kind === "logo" ? "contain" : "cover",
     textColor: "#f4f7f9",
-    fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
+    fontSize: 3.2,
     fontWeight: 600,
-    fontSize: 56,
     textAlign: "center",
-    textShadow: true,
-    layout: "center",
-  },
-  {
-    id: "theme-warm-amber",
-    name: "Warm Sanctuary",
-    background: "#2e241c",
-    backgroundEnd: "#171311",
-    backgroundAngle: 145,
-    textColor: "#fff4e0",
-    fontFamily: "Georgia, 'Times New Roman', serif",
-    fontWeight: 600,
-    fontSize: 52,
-    textAlign: "center",
-    textShadow: true,
-    layout: "center",
-  },
-  {
-    id: "theme-midnight-blue",
-    name: "Broadcast Night",
-    background: "#13223b",
-    backgroundEnd: "#0b1120",
-    backgroundAngle: 125,
-    textColor: "#eef6ff",
-    fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
-    fontWeight: 700,
-    fontSize: 54,
-    textAlign: "left",
-    textShadow: true,
-    textBoxBg: "#00000066",
-    layout: "lower-third",
-  },
-  {
-    id: "theme-lyrics-clean",
-    name: "Clean Lyrics",
-    background: "#0b0f14",
-    backgroundEnd: "#1a232e",
-    backgroundAngle: 180,
-    textColor: "#ffffff",
-    fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
-    fontWeight: 700,
-    fontSize: 64,
-    textAlign: "center",
-    textShadow: true,
-    layout: "lyrics",
-  },
-  {
-    id: "theme-plum-keynote",
-    name: "Keynote Plum",
-    background: "#2c1e35",
-    backgroundEnd: "#15121d",
-    backgroundAngle: 135,
-    textColor: "#f7f1ff",
-    fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
-    fontWeight: 600,
-    fontSize: 56,
-    textAlign: "center",
-    textShadow: true,
-    layout: "center",
-  },
-  {
-    id: "theme-forest-minimal",
-    name: "Forest Minimal",
-    background: "#132b24",
-    backgroundEnd: "#0c1714",
-    backgroundAngle: 160,
-    textColor: "#e6f5ee",
-    fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
-    fontWeight: 500,
-    fontSize: 48,
-    textAlign: "center",
-    textShadow: false,
-    layout: "minimal",
-  },
-];
-
-// Public-domain World English Bible / KJV excerpts for immediate out-of-the-box Scripture lookup.
-// Users can import complete Bible JSON/XML/CSV files in the Scripture tab.
-export const defaultScriptures: ScripturePassage[] = [
-  {
-    id: "kjv-john-3",
-    translation: "KJV (Sample)",
-    book: "John",
-    chapter: 3,
-    verses: [
-      { verse: 14, text: "And as Moses lifted up the serpent in the wilderness, even so must the Son of man be lifted up:" },
-      { verse: 15, text: "That whosoever believeth in him should not perish, but have eternal life." },
-      { verse: 16, text: "For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life." },
-      { verse: 17, text: "For God sent not his Son into the world to condemn the world; but that the world through him might be saved." },
-    ],
-  },
-  {
-    id: "kjv-psalm-23",
-    translation: "KJV (Sample)",
-    book: "Psalms",
-    chapter: 23,
-    verses: [
-      { verse: 1, text: "The LORD is my shepherd; I shall not want." },
-      { verse: 2, text: "He maketh me to lie down in green pastures: he leadeth me beside the still waters." },
-      { verse: 3, text: "He restoreth my soul: he leadeth me in the paths of righteousness for his name's sake." },
-      { verse: 4, text: "Yea, though I walk through the valley of the shadow of death, I will fear no evil: for thou art with me; thy rod and thy staff they comfort me." },
-      { verse: 5, text: "Thou preparest a table before me in the presence of mine enemies: thou anointest my head with oil; my cup runneth over." },
-      { verse: 6, text: "Surely goodness and mercy shall follow me all the days of my life: and I will dwell in the house of the LORD for ever." },
-    ],
-  },
-  {
-    id: "kjv-romans-8",
-    translation: "KJV (Sample)",
-    book: "Romans",
-    chapter: 8,
-    verses: [
-      { verse: 28, text: "And we know that all things work together for good to them that love God, to them who are the called according to his purpose." },
-      { verse: 31, text: "What shall we then say to these things? If God be for us, who can be against us?" },
-      { verse: 38, text: "For I am persuaded, that neither death, nor life, nor angels, nor principalities, nor powers, nor things present, nor things to come," },
-      { verse: 39, text: "Nor height, nor depth, nor any other creature, shall be able to separate us from the love of God, which is in Christ Jesus our Lord." },
-    ],
-  },
-  {
-    id: "kjv-proverbs-3",
-    translation: "KJV (Sample)",
-    book: "Proverbs",
-    chapter: 3,
-    verses: [
-      { verse: 5, text: "Trust in the LORD with all thine heart; and lean not unto thine own understanding." },
-      { verse: 6, text: "In all thy ways acknowledge him, and he shall direct thy paths." },
-    ],
-  },
-  {
-    id: "kjv-genesis-1",
-    translation: "KJV (Sample)",
-    book: "Genesis",
-    chapter: 1,
-    verses: [
-      { verse: 1, text: "In the beginning God created the heaven and the earth." },
-      { verse: 2, text: "And the earth was without form, and void; and darkness was upon the face of the deep." },
-      { verse: 3, text: "And God said, Let there be light: and there was light." },
-    ],
-  },
-];
+    verticalAlign: "center",
+    showTitle: true,
+    showBody: true,
+    showBackground: kind === "presentation",
+    showSection: false,
+    clock24h: true,
+    removeBg: false,
+    removeBgColor: "auto",
+    removeBgTolerance: 22,
+    removeBgSoftness: 12,
+    background:
+      kind === "color"
+        ? "#1e2e3d"
+        : kind === "camera" || kind === "screen-share"
+          ? "#0b0f16"
+          : kind === "notes" || kind === "next-slide" || kind === "stage-message"
+            ? "#131922e6"
+            : "transparent",
+    slotName: kind === "camera" ? "Camera A" : kind === "screen-share" ? "Screen A" : undefined,
+    ...overrides,
+  };
+}
 
 export const defaultOutputProfiles: OutputProfile[] = [
   {
@@ -210,437 +126,29 @@ export const defaultOutputProfiles: OutputProfile[] = [
     audioBitrateKbps: 160,
     format: "video/webm;codecs=vp9,opus",
     replayBufferSec: 30,
-    canvasBg: "#0b0e13",
-  },
-  {
-    id: "profile-1080p60",
-    name: "1080p 60fps · High Motion",
-    width: 1920,
-    height: 1080,
-    fps: 60,
-    videoBitrateKbps: 9000,
-    audioBitrateKbps: 192,
-    format: "video/webm;codecs=vp8,opus",
-    replayBufferSec: 30,
-    canvasBg: "#0b0e13",
-  },
-  {
-    id: "profile-720p30",
-    name: "720p 30fps · Balanced",
-    width: 1280,
-    height: 720,
-    fps: 30,
-    videoBitrateKbps: 3500,
-    audioBitrateKbps: 128,
-    format: "video/webm;codecs=vp8,opus",
-    replayBufferSec: 45,
-    canvasBg: "#0b0e13",
+    canvasBg: "#000000",
   },
 ];
 
-export const defaultOverlays: OverlayItem[] = [
-  {
-    id: "ov-speaker-lt",
-    name: "Speaker Lower Third",
-    kind: "lower-third",
-    title: "Jordan Patel",
-    subtitle: "Lead Producer · Main Stage",
-    bgColor: "#111820dd",
-    textColor: "#f4f7f9",
-    accentColor: "#82b8a6",
-    position: "bottom-left",
-    active: false,
-  },
-  {
-    id: "ov-ticker",
-    name: "Announcement Ticker",
-    kind: "ticker",
-    title: "Welcome to our live event · Doors open for Q&A at 11:30 · Share questions at stage.local · Thanks for joining us!",
-    bgColor: "#162028e6",
-    textColor: "#e9f3ee",
-    accentColor: "#82b8a6",
-    position: "bottom",
-    speedSec: 26,
-    active: false,
-  },
-  {
-    id: "ov-live-badge",
-    name: "LIVE Bug",
-    kind: "badge",
-    title: "LIVE",
-    bgColor: "#b83232ee",
-    textColor: "#ffffff",
-    accentColor: "#ff6b6b",
-    position: "top-left",
-    active: false,
-  },
-  {
-    id: "ov-brand-logo",
-    name: "Corner Brand",
-    kind: "logo",
-    title: "STAGEDESK",
-    bgColor: "#10151c99",
-    textColor: "#dff1e9",
-    accentColor: "#82b8a6",
-    position: "top-right",
-    active: false,
-  },
-];
-
-export const defaultTimers: TimerItem[] = [
-  {
-    id: "timer-countdown",
-    name: "Pre-Show Countdown",
-    kind: "countdown",
-    durationSec: 300,
-    remainingSec: 300,
-    running: false,
-    startedAt: null,
-    accumulatedSec: 0,
-    showOnAudience: false,
-    showOnStage: true,
-    alertThresholdSec: 30,
-    alertMessage: "Going live soon",
-  },
-  {
-    id: "timer-speaker",
-    name: "Talk Timer",
-    kind: "countdown",
-    durationSec: 1800,
-    remainingSec: 1800,
-    running: false,
-    startedAt: null,
-    accumulatedSec: 0,
-    showOnAudience: false,
-    showOnStage: true,
-    alertThresholdSec: 120,
-    alertMessage: "2 min remaining",
-  },
-  {
-    id: "timer-elapsed",
-    name: "Show Elapsed",
-    kind: "stopwatch",
-    durationSec: 0,
-    remainingSec: 0,
-    running: false,
-    startedAt: null,
-    accumulatedSec: 0,
-    showOnAudience: false,
-    showOnStage: true,
-  },
-];
-
-export const defaultCameraSlots: CameraSlot[] = [
-  {
-    id: "cam-1",
-    name: "Cam 1 · Main Wide",
-    kind: "webcam",
-    resolution: "1280x720",
-    fps: 30,
-    ptzPresets: [],
-  },
-  {
-    id: "cam-2",
-    name: "Cam 2 · Stage Bars",
-    kind: "test-bars",
-    resolution: "1280x720",
-    fps: 30,
-  },
-];
-
-export function createDefaultStudioCollections(): StudioSceneCollection[] {
-  const wideScene: StudioScene = {
-    id: "studio-wide",
-    name: "Main Program",
-    color: "#22384c",
-    sources: [
-      createStudioSource({
-        id: "src-bg-wide",
-        kind: "color",
-        name: "Studio Backdrop",
-        color: "#142230",
-        colorEnd: "#0b1118",
-      }),
-      createStudioSource({
-        id: "src-slide-wide",
-        kind: "slide",
-        name: "Live Slide Layer",
-      }),
-      createStudioSource({
-        id: "src-overlay-wide",
-        kind: "overlays",
-        name: "Broadcast Overlays",
-      }),
-    ],
-  };
-  const camSlidesScene: StudioScene = {
-    id: "studio-pip",
-    name: "Presenter + Slides",
-    color: "#2d3e37",
-    sources: [
-      createStudioSource({
-        id: "src-bg-pip",
-        kind: "color",
-        name: "Backdrop",
-        color: "#131c24",
-        colorEnd: "#0a0e14",
-      }),
-      createStudioSource({
-        id: "src-slide-pip",
-        kind: "slide",
-        name: "Slides (Left)",
-        x: 0.03,
-        y: 0.08,
-        width: 0.64,
-        height: 0.84,
-      }),
-      createStudioSource({
-        id: "src-cam-pip",
-        kind: "camera",
-        name: "Presenter Camera",
-        cameraId: "cam-1",
-        x: 0.7,
-        y: 0.24,
-        width: 0.27,
-        height: 0.48,
-      }),
-      createStudioSource({
-        id: "src-clock-pip",
-        kind: "clock",
-        name: "Event Clock",
-        x: 0.7,
-        y: 0.76,
-        width: 0.27,
-        height: 0.12,
-        textColor: "#d9eee4",
-        fontSize: 34,
-      }),
-    ],
-  };
-  const lowerThirdScene: StudioScene = {
-    id: "studio-stage",
-    name: "Full Stage + Lower Third",
-    color: "#3f2e42",
-    sources: [
-      createStudioSource({
-        id: "src-bg-stage",
-        kind: "color",
-        name: "Stage Wash",
-        color: "#271e2d",
-        colorEnd: "#12101a",
-      }),
-      createStudioSource({
-        id: "src-cam-stage",
-        kind: "camera",
-        name: "Stage Camera",
-        cameraId: "cam-1",
-      }),
-      createStudioSource({
-        id: "src-text-stage",
-        kind: "text",
-        name: "Stage Header",
-        text: "LIVE FROM MAIN STAGE",
-        x: 0.04,
-        y: 0.05,
-        width: 0.4,
-        height: 0.08,
-        fontSize: 28,
-        textColor: "#f3f6f8",
-      }),
-      createStudioSource({
-        id: "src-ov-stage",
-        kind: "overlays",
-        name: "Overlays",
-      }),
-    ],
-  };
-  const welcomeScene: StudioScene = {
-    id: "studio-welcome",
-    name: "Welcome / Hold",
-    color: "#1e3a32",
-    sources: [
-      createStudioSource({
-        id: "src-bg-hold",
-        kind: "color",
-        name: "Emerald Wash",
-        color: "#1b3a32",
-        colorEnd: "#0c1715",
-      }),
-      createStudioSource({
-        id: "src-slide-hold",
-        kind: "slide",
-        name: "Welcome Slide",
-      }),
-      createStudioSource({
-        id: "src-clock-hold",
-        kind: "clock",
-        name: "Clock",
-        x: 0.72,
-        y: 0.06,
-        width: 0.24,
-        height: 0.1,
-        textColor: "#a8d6c2",
-        fontSize: 32,
-      }),
-    ],
-  };
-  return [
-    {
-      id: "collection-default",
-      name: "Default Show Collection",
-      scenes: [wideScene, camSlidesScene, lowerThirdScene, welcomeScene],
-      programSceneId: wideScene.id,
-      previewSceneId: camSlidesScene.id,
-    },
-  ];
-}
-
-export function createInitialProject(name = "Untitled Show"): Project {
-  const welcomeSlide: Slide = {
-    id: "welcome-slide",
-    kind: "slide",
-    section: "Opening",
-    title: "Welcome",
-    body: "We are glad you are here.\nPlease take your seat — we begin shortly.",
-    background: "#1b362e",
-    backgroundEnd: "#0d1a18",
-    backgroundAngle: 135,
-    textColor: "#f3f8f5",
-    fontSize: 60,
-    fontWeight: 600,
-    textAlign: "center",
-    textShadow: true,
-    transition: "fade",
-    transitionMs: 400,
-    notes: "Hold until countdown reaches 00:00, then cue Opening Song.",
-  };
-
-  const songVerse: Slide = {
-    id: "song-verse-1",
-    kind: "song",
-    songGroup: "Morning Light",
-    section: "Verse 1",
-    title: "Morning Light",
-    body: "Shadows fall across the quiet floor\nWaiting for the morning to appear\nEvery voice awakens in the room\nHope is drawing ever closer here",
-    background: "#1c2d42",
-    backgroundEnd: "#0f1724",
-    backgroundAngle: 145,
-    textColor: "#f5f8fc",
-    fontSize: 54,
-    fontWeight: 600,
-    textAlign: "center",
-    textShadow: true,
-    transition: "fade",
-    transitionMs: 350,
-    notes: "Keys pad in G major · 72 BPM.",
-  };
-
-  const songChorus: Slide = {
-    id: "song-chorus-1",
-    kind: "song",
-    songGroup: "Morning Light",
-    section: "Chorus",
-    title: "Morning Light",
-    body: "Lift it up, let the signal shine\nSteady hands through the turning tide\nHere we stand in the morning light\nTogether now, burning bright",
-    background: "#20334a",
-    backgroundEnd: "#131c2b",
-    backgroundAngle: 145,
-    textColor: "#ffffff",
-    fontSize: 56,
-    fontWeight: 700,
-    textAlign: "center",
-    textShadow: true,
-    transition: "fade",
-    transitionMs: 350,
-    notes: "Drums enter on chorus.",
-  };
-
-  const scriptureSlide: Slide = {
-    id: "scripture-1",
-    kind: "scripture",
-    section: "Reading",
-    title: "Psalms 23:1-2",
-    reference: "Psalms 23:1-2",
-    translation: "KJV (Sample)",
-    body: "1  The LORD is my shepherd; I shall not want.\n2  He maketh me to lie down in green pastures: he leadeth me beside the still waters.",
-    background: "#2a231c",
-    backgroundEnd: "#14110f",
-    backgroundAngle: 140,
-    textColor: "#fdf4e4",
-    fontSize: 48,
-    fontFamily: "Georgia, 'Times New Roman', serif",
-    fontWeight: 500,
-    textAlign: "center",
-    textShadow: true,
-    transition: "fade",
-    transitionMs: 450,
-    notes: "Switch to Stage Camera after reading.",
-  };
-
-  const announcementsSlide: Slide = {
-    id: "announcements",
-    kind: "slide",
-    section: "Announcements",
-    title: "Announcements",
-    body: "• Production rehearsal Thursday at 18:30\n• Community dinner right after today's session\n• Submit questions anytime via the stage desk",
-    background: "#35283d",
-    backgroundEnd: "#17131d",
-    backgroundAngle: 135,
-    textColor: "#f7f3fa",
-    fontSize: 50,
-    fontWeight: 600,
-    textAlign: "left",
-    textShadow: true,
-    transition: "slide",
-    transitionMs: 350,
-    notes: "Remember to toggle the Announcement Ticker overlay.",
-  };
-
-  const collections = createDefaultStudioCollections();
-
+/**
+ * Default blank project — zero inbuilt slides, cameras, layouts, scenes,
+ * overlays, timers, themes, or scriptures. Operator builds everything cleanly.
+ */
+export function createBlankProject(name = "Untitled Show"): Project {
   return {
     version: 1,
-    id: "default-project",
+    id: crypto.randomUUID(),
     name,
     updatedAt: Date.now(),
-    scenes: [
-      { id: "wide", name: "Wide camera", color: "#263c52", description: "Main camera and presentation" },
-      { id: "stage", name: "Stage", color: "#483346", description: "Full stage view" },
-      { id: "welcome", name: "Welcome", color: "#2f493f", description: "Welcome screen" },
-    ],
-    slides: [welcomeSlide, songVerse, songChorus, scriptureSlide, announcementsSlide],
-    shows: [
-      {
-        id: "show-main",
-        name: "Main Live Show",
-        date: new Date().toISOString().slice(0, 10),
-        slideIds: [welcomeSlide.id, songVerse.id, songChorus.id, scriptureSlide.id, announcementsSlide.id],
-        notes: "Opening live production rundown.",
-      },
-    ],
-    activeShowId: "show-main",
-    songMeta: [
-      {
-        id: "meta-morning-light",
-        groupName: "Morning Light",
-        author: "StageDesk Sample",
-        key: "G",
-        bpm: 72,
-        tags: ["opening", "original"],
-        arrangements: [
-          {
-            id: "arr-default",
-            name: "Standard (V1-C-V1-C)",
-            order: [songVerse.id, songChorus.id, songVerse.id, songChorus.id],
-          },
-        ],
-        activeArrangementId: "arr-default",
-      },
-    ],
-    scriptures: defaultScriptures,
-    themes: defaultThemes,
-    overlays: defaultOverlays,
-    timers: defaultTimers,
+    scenes: [],
+    slides: [],
+    shows: [],
+    activeShowId: null,
+    songMeta: [],
+    scriptures: [],
+    themes: [],
+    overlays: [],
+    timers: [],
     stageMessage: { text: "", urgent: false, active: false, sentAt: 0 },
     stageMonitor: {
       theme: "dark",
@@ -657,20 +165,268 @@ export function createInitialProject(name = "Untitled Show"): Project {
       freeze: false,
       showLogo: false,
     },
-    logoText: "STAGEDESK",
+    logoText: name || "STAGEDESK",
     ptzPresets: [],
-    cameraSlots: defaultCameraSlots,
-    programCameraId: defaultCameraSlots[0].id,
-    previewCameraId: defaultCameraSlots[1].id,
-    currentSceneId: "wide",
-    liveSlideId: welcomeSlide.id,
-    liveLayout: "center",
+    cameraSlots: [],
+    programCameraId: null,
+    previewCameraId: null,
+    cameraBindings: {},
+    customLayouts: [],
+    activeLayoutId: null,
+    outputScreens: [],
+    currentSceneId: "",
+    liveSlideId: null,
     liveElements: { title: true, body: true, background: true, overlays: true, timer: true, logo: false },
-    studioCollections: collections,
-    activeStudioCollectionId: collections[0].id,
-    studioTransition: { kind: "fade", durationMs: 450, studioMode: true },
-    outputProfiles: defaultOutputProfiles,
+    studioCollections: [],
+    activeStudioCollectionId: "",
+    studioTransition: { kind: "fade", durationMs: 400, studioMode: true },
+    outputProfiles: [...defaultOutputProfiles],
     activeOutputProfileId: defaultOutputProfiles[0].id,
   };
 }
 
+/** Alias kept for clarity: new projects always start blank. */
+export function createInitialProject(name = "Untitled Show"): Project {
+  return createBlankProject(name);
+}
+
+/**
+ * Opt-in sample show loaded ONLY when the operator explicitly clicks "Load Sample Show".
+ */
+export function createSampleProject(name = "Sample Live Show"): Project {
+  const sampleThemes: SlideTheme[] = [
+    {
+      id: "sample-theme-slate",
+      name: "Studio Slate",
+      background: "#17252f",
+      backgroundEnd: "#0f1722",
+      backgroundAngle: 135,
+      textColor: "#f4f7f9",
+      fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif",
+      fontWeight: 600,
+      fontSize: 56,
+      textAlign: "center",
+      textShadow: true,
+      layout: "center",
+    },
+    {
+      id: "sample-theme-warm",
+      name: "Warm Sanctuary",
+      background: "#2e241c",
+      backgroundEnd: "#171311",
+      backgroundAngle: 145,
+      textColor: "#fff4e0",
+      fontFamily: "Georgia, 'Times New Roman', serif",
+      fontWeight: 600,
+      fontSize: 52,
+      textAlign: "center",
+      textShadow: true,
+      layout: "center",
+    },
+  ];
+
+  const sampleScriptures: ScripturePassage[] = [
+    {
+      id: "sample-psalm-23",
+      translation: "KJV (Sample)",
+      book: "Psalms",
+      chapter: 23,
+      verses: [
+        { verse: 1, text: "The LORD is my shepherd; I shall not want." },
+        { verse: 2, text: "He maketh me to lie down in green pastures: he leadeth me beside the still waters." },
+        { verse: 3, text: "He restoreth my soul: he leadeth me in the paths of righteousness for his name's sake." },
+      ],
+    },
+    {
+      id: "sample-john-3",
+      translation: "KJV (Sample)",
+      book: "John",
+      chapter: 3,
+      verses: [
+        { verse: 16, text: "For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life." },
+        { verse: 17, text: "For God sent not his Son into the world to condemn the world; but that the world through him might be saved." },
+      ],
+    },
+  ];
+
+  const sampleCameras: CameraSlot[] = [
+    { id: "sample-cam-1", name: "Main Camera", kind: "webcam", resolution: "1280x720", fps: 30, ptzPresets: [] },
+    { id: "sample-cam-2", name: "Test Bars B", kind: "test-bars", resolution: "1280x720", fps: 30 },
+  ];
+
+  const sampleOverlays: OverlayItem[] = [
+    {
+      id: "sample-ov-lt",
+      name: "Speaker Lower Third",
+      kind: "lower-third",
+      title: "Sample Speaker",
+      subtitle: "Host · Main Stage",
+      bgColor: "#111820dd",
+      textColor: "#f4f7f9",
+      accentColor: "#7ec4aa",
+      position: "bottom-left",
+      active: false,
+    },
+  ];
+
+  const sampleTimers: TimerItem[] = [
+    {
+      id: "sample-timer-1",
+      name: "Countdown",
+      kind: "countdown",
+      durationSec: 300,
+      remainingSec: 300,
+      running: false,
+      startedAt: null,
+      accumulatedSec: 0,
+      showOnAudience: false,
+      showOnStage: true,
+      alertThresholdSec: 30,
+    },
+  ];
+
+  const welcomeSlide: Slide = {
+    id: "sample-welcome",
+    kind: "slide",
+    section: "Opening",
+    title: "Welcome",
+    body: "Everything here is editable — replace or delete freely.",
+    background: "#1b362e",
+    backgroundEnd: "#0d1a18",
+    backgroundAngle: 135,
+    textColor: "#f3f8f5",
+    fontSize: 58,
+    fontWeight: 600,
+    textAlign: "center",
+    textShadow: true,
+    transition: "fade",
+    transitionMs: 350,
+    notes: "Sample speaker note for the Stage Monitor.",
+  };
+
+  const lyricsSlide: Slide = {
+    id: "sample-song-1",
+    kind: "song",
+    songGroup: "Morning Light",
+    section: "Chorus",
+    title: "Morning Light",
+    body: "Lift it up, let the signal shine\nSteady hands through the turning tide",
+    background: "#20334a",
+    backgroundEnd: "#131c2b",
+    backgroundAngle: 145,
+    textColor: "#ffffff",
+    fontSize: 56,
+    fontWeight: 700,
+    textAlign: "center",
+    textShadow: true,
+    transition: "fade",
+    transitionMs: 350,
+  };
+
+  const scriptureSlide: Slide = {
+    id: "sample-scripture-1",
+    kind: "scripture",
+    section: "Reading",
+    title: "Psalms 23:1-2",
+    reference: "Psalms 23:1-2",
+    translation: "KJV (Sample)",
+    body: "1  The LORD is my shepherd; I shall not want.\n2  He maketh me to lie down in green pastures.",
+    background: "#2a231c",
+    backgroundEnd: "#14110f",
+    textColor: "#fdf4e4",
+    fontFamily: "Georgia, 'Times New Roman', serif",
+    fontSize: 48,
+    textAlign: "center",
+    textShadow: true,
+  };
+
+  const layoutFullSlide: CustomScreenLayout = {
+    id: "sample-layout-full",
+    name: "Full Presentation",
+    description: "Edge-to-edge slide with overlays",
+    background: "#06090e",
+    aspectRatio: "16:9",
+    regions: [
+      createLayoutRegion("presentation", { label: "Slide", x: 0, y: 0, width: 100, height: 100, zIndex: 1 }),
+      createLayoutRegion("overlays", { label: "Overlays", x: 0, y: 0, width: 100, height: 100, zIndex: 2 }),
+    ],
+  };
+
+  const layoutSplitCam: CustomScreenLayout = {
+    id: "sample-layout-split",
+    name: "Slides + Camera A",
+    description: "Presentation on left, hot-swappable Camera A on right",
+    background: "#0b1017",
+    aspectRatio: "16:9",
+    regions: [
+      createLayoutRegion("presentation", { label: "Slides", x: 2, y: 5, width: 64, height: 90, zIndex: 1, borderRadius: 10 }),
+      createLayoutRegion("camera", { label: "Camera A", slotName: "Camera A", x: 68, y: 12, width: 30, height: 54, zIndex: 2, borderRadius: 10, borderColor: "#334155", borderWidth: 1 }),
+      createLayoutRegion("clock", { label: "Clock", x: 68, y: 72, width: 30, height: 16, zIndex: 3, background: "#111822cc", borderRadius: 8, fontSize: 3.4 }),
+      createLayoutRegion("overlays", { label: "Overlays", x: 0, y: 0, width: 100, height: 100, zIndex: 4 }),
+    ],
+  };
+
+  const layoutStageMon: CustomScreenLayout = {
+    id: "sample-layout-stage",
+    name: "Stage Monitor",
+    description: "Current cue, next cue, speaker notes, timer & alert",
+    background: "#080b10",
+    aspectRatio: "16:9",
+    regions: [
+      createLayoutRegion("stage-message", { label: "Alert Banner", x: 2, y: 2, width: 76, height: 11, zIndex: 5, background: "#5a1b1dcc", borderRadius: 8, fontSize: 2.2 }),
+      createLayoutRegion("clock", { label: "Clock", x: 80, y: 2, width: 18, height: 11, zIndex: 4, background: "#121822", borderRadius: 8, fontSize: 2.6 }),
+      createLayoutRegion("presentation", { label: "Current Slide", x: 2, y: 16, width: 60, height: 62, zIndex: 1, showBackground: false, background: "#121720", borderRadius: 10, fontSize: 3.2 }),
+      createLayoutRegion("next-slide", { label: "Next Slide", x: 64, y: 16, width: 34, height: 34, zIndex: 2, borderRadius: 10, fontSize: 2.0 }),
+      createLayoutRegion("notes", { label: "Speaker Notes", x: 64, y: 53, width: 34, height: 25, zIndex: 2, borderRadius: 10, textColor: "#f6d591", fontSize: 1.8 }),
+      createLayoutRegion("timer", { label: "Countdown", x: 2, y: 81, width: 96, height: 16, zIndex: 3, background: "#121720", borderRadius: 10, fontSize: 4.0, timerId: sampleTimers[0].id }),
+    ],
+  };
+
+  const sampleOutputs: OutputScreen[] = [
+    { id: "out-audience", name: "Main Projector", description: "Follows active live layout", layoutId: null },
+    { id: "out-stage", name: "Stage Monitor", description: "Always shows Stage Monitor layout", layoutId: layoutStageMon.id },
+    { id: "out-obs", name: "OBS Overlay", description: "Transparent output for OBS Browser Source", layoutId: layoutFullSlide.id, transparent: true },
+  ];
+
+  const studioScene: StudioScene = {
+    id: "sample-studio-scene",
+    name: "Sample Studio Scene",
+    color: "#22384c",
+    sources: [
+      createStudioSource({ kind: "color", name: "Backdrop", color: "#142230", colorEnd: "#0b1118" }),
+      createStudioSource({ kind: "slide", name: "Live Slide Layer" }),
+      createStudioSource({ kind: "overlays", name: "Overlays" }),
+    ],
+  };
+
+  const collection: StudioSceneCollection = {
+    id: "sample-collection",
+    name: "Sample Collection",
+    scenes: [studioScene],
+    programSceneId: studioScene.id,
+    previewSceneId: studioScene.id,
+  };
+
+  return {
+    ...createBlankProject(name),
+    scenes: [{ id: "sample-scene-1", name: "Main View", color: "#263c52", description: "Default sample view" }],
+    currentSceneId: "sample-scene-1",
+    slides: [welcomeSlide, lyricsSlide, scriptureSlide],
+    liveSlideId: welcomeSlide.id,
+    shows: [{ id: "sample-show", name, slideIds: [welcomeSlide.id, lyricsSlide.id, scriptureSlide.id] }],
+    activeShowId: "sample-show",
+    scriptures: sampleScriptures,
+    themes: sampleThemes,
+    overlays: sampleOverlays,
+    timers: sampleTimers,
+    cameraSlots: sampleCameras,
+    programCameraId: sampleCameras[0].id,
+    previewCameraId: sampleCameras[1].id,
+    cameraBindings: { "Camera A": sampleCameras[0].id },
+    customLayouts: [layoutSplitCam, layoutFullSlide, layoutStageMon],
+    activeLayoutId: layoutSplitCam.id,
+    outputScreens: sampleOutputs,
+    studioCollections: [collection],
+    activeStudioCollectionId: collection.id,
+  };
+}

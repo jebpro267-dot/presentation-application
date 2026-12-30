@@ -3,6 +3,7 @@ export type Scene = {
   name: string;
   color: string;
   description: string;
+  layoutId?: string;
 };
 
 export type SlideTransition = "cut" | "fade" | "slide" | "zoom";
@@ -154,6 +155,101 @@ export type LiveLayout =
   | "split"
   | "minimal";
 
+export type LayoutRegionKind =
+  | "presentation"
+  | "presentation-title"
+  | "presentation-body"
+  | "camera"
+  | "screen-share"
+  | "logo"
+  | "media"
+  | "text"
+  | "clock"
+  | "timer"
+  | "overlays"
+  | "notes"
+  | "next-slide"
+  | "stage-message"
+  | "color";
+
+export type LayoutRegion = {
+  id: string;
+  label: string;
+  kind: LayoutRegionKind;
+  x: number; // 0..100 (%)
+  y: number; // 0..100 (%)
+  width: number; // 1..100 (%)
+  height: number; // 1..100 (%)
+  zIndex: number;
+  visible: boolean;
+  locked: boolean;
+  opacity: number; // 0..1
+  rotation?: number; // degrees
+  borderRadius?: number; // px
+  padding?: number; // % or px-scaled
+  background?: string; // hex or rgba or transparent
+  backgroundEnd?: string;
+  borderColor?: string;
+  borderWidth?: number; // px
+  fit?: "cover" | "contain" | "fill";
+  // For generic "camera" / "screen-share" regions (decoupled slot OR direct camera pick)
+  slotName?: string; // e.g. "Camera A", "Camera B"
+  cameraId?: string; // optional direct binding chosen when adding/clicking camera block
+  // For "logo" regions (non-destructive background removal)
+  removeBg?: boolean;
+  removeBgColor?: string; // hex; "auto" samples image corners
+  removeBgTolerance?: number; // 0..100
+  removeBgSoftness?: number; // 0..100
+  processedMediaUrl?: string;
+  // For "presentation*" / "text" / "clock" / "timer" / "notes" / "next-slide"
+  textColor?: string;
+  fontSize?: number; // vw-relative scale (1..12) or %
+  fontFamily?: string;
+  fontWeight?: 400 | 500 | 600 | 700 | 800;
+  textAlign?: "left" | "center" | "right";
+  verticalAlign?: "start" | "center" | "end";
+  showTitle?: boolean;
+  showBody?: boolean;
+  showBackground?: boolean;
+  showSection?: boolean;
+  text?: string;
+  clock24h?: boolean;
+  timerId?: string;
+  mediaUrl?: string;
+  mediaType?: "image" | "video";
+  mediaAssetId?: string;
+};
+
+export type CustomScreenLayout = {
+  id: string;
+  name: string;
+  description?: string;
+  background: string; // hex or "transparent"
+  aspectRatio?: "16:9" | "4:3" | "21:9" | "9:16";
+  regions: LayoutRegion[];
+};
+
+export type OutputSourceType = "program" | "scene" | "layout" | "camera";
+export type OutputSlideMode = "live" | "offset" | "locked";
+
+export type OutputScreen = {
+  id: string;
+  name: string;
+  description?: string;
+  role?: "audience" | "live" | "stage" | "back-audience" | "lobby" | "custom";
+  sourceType?: OutputSourceType;
+  sceneId?: string | null;
+  layoutId: string | null; // used when sourceType === "layout" (or legacy fallback)
+  cameraId?: string | null;
+  // Optional per-screen slot -> CameraSlot.id overrides (missing keys fall back to global cameraBindings)
+  cameraBindings?: Record<string, string>;
+  slideMode?: OutputSlideMode;
+  slideOffset?: number; // e.g. +1 next slide, -1 previous slide
+  lockedSlideId?: string | null;
+  transparent?: boolean;
+  allowRemoteControl?: boolean;
+};
+
 export type LiveElements = {
   title: boolean;
   body: boolean;
@@ -180,7 +276,7 @@ export type PtzPreset = {
   zoom: number;
 };
 
-export type CameraSlotKind = "webcam" | "screen" | "video-url" | "test-bars";
+export type CameraSlotKind = "webcam" | "screen" | "droidcam" | "video-url" | "test-bars";
 
 export type CameraSlot = {
   id: string;
@@ -192,12 +288,16 @@ export type CameraSlot = {
   flipX?: boolean;
   flipY?: boolean;
   mediaUrl?: string;
+  droidcamHost?: string;
+  droidcamPort?: number;
+  droidcamPath?: string;
   includeAudio?: boolean;
   ptzPresets?: PtzPreset[];
 };
 
 // Built-in Web Studio / Compositor types (OBS-class in-browser engine)
 export type StudioSourceKind =
+  | "layout"
   | "slide"
   | "camera"
   | "screen"
@@ -245,6 +345,7 @@ export type StudioSource = {
   fontSize?: number;
   deviceId?: string;
   cameraId?: string;
+  layoutId?: string;
   mediaUrl?: string;
   mediaAssetId?: string;
   filters: StudioSourceFilters;
@@ -336,6 +437,11 @@ export type Project = {
   liveSlideId: string | null;
   liveLayout?: LiveLayout;
   liveElements?: LiveElements;
+  // Fully user-defined custom screen/presentation layouts & output screens
+  customLayouts?: CustomScreenLayout[];
+  activeLayoutId?: string | null;
+  cameraBindings?: Record<string, string>; // generic slotName -> CameraSlot.id
+  outputScreens?: OutputScreen[];
   // Extended unified application data (all optional for full v1 compatibility)
   shows?: ShowItem[];
   activeShowId?: string | null;
@@ -370,10 +476,19 @@ export type StageState = {
   sceneColor: string;
   slide: Slide | null;
   nextSlide?: Slide | null;
+  slides?: Slide[]; // lightweight slide list so outputs can do offset/locked cue modes
   slideNumber: number;
   slideCount: number;
   liveLayout?: LiveLayout;
   liveElements?: LiveElements;
+  activeLayout?: CustomScreenLayout | null;
+  customLayouts?: CustomScreenLayout[];
+  studioScenes?: StudioScene[];
+  programSceneId?: string;
+  cameraBindings?: Record<string, string>;
+  cameraSlots?: CameraSlot[];
+  outputScreen?: OutputScreen | null;
+  outputScreens?: OutputScreen[];
   overlays?: OverlayItem[];
   timers?: TimerItem[];
   stageMessage?: StageMessage;

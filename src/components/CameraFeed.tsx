@@ -17,9 +17,10 @@ export function CameraFeed({ slot, fallbackLabel }: CameraFeedProps) {
 
   const entry = cameraHub.getEntry(slot.id);
   const isLive = entry?.status === "live";
-  const usesCanvas = isLive && Boolean(entry?.canvas);
-  const usesStream = isLive && !entry?.canvas && Boolean(entry?.stream);
-  const usesDirectVideo = isLive && !entry?.canvas && !entry?.stream && Boolean(slot.mediaUrl);
+  const usesMjpeg = isLive && Boolean(entry?.mjpegUrl);
+  const usesCanvas = isLive && !usesMjpeg && Boolean(entry?.canvas);
+  const usesStream = isLive && !usesMjpeg && !entry?.canvas && Boolean(entry?.stream);
+  const usesDirectVideo = isLive && !usesMjpeg && !entry?.canvas && !entry?.stream && Boolean(slot.mediaUrl);
 
   useEffect(() => {
     if (!usesStream || !videoRef.current || !entry?.stream) return;
@@ -49,6 +50,16 @@ export function CameraFeed({ slot, fallbackLabel }: CameraFeedProps) {
       ? `scale(${slot.flipX ? -1 : 1}, ${slot.flipY ? -1 : 1})`
       : undefined;
 
+  if (usesMjpeg && entry?.mjpegUrl) {
+    return (
+      <img
+        src={entry.mjpegUrl}
+        alt={slot.name}
+        className="cam-feed-media"
+        style={{ transform }}
+      />
+    );
+  }
   if (usesCanvas) {
     return <canvas ref={canvasRef} className="cam-feed-media" style={{ transform }} />;
   }

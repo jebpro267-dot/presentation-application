@@ -3,10 +3,11 @@ import type { BroadcastStatus } from "../types";
 export type WorkspacePage =
   | "live"
   | "cameras"
+  | "layouts"
   | "studio"
   | "presentation"
   | "media"
-  | "timers"
+  | "outputs-control"
   | "outputs"
   | "obs";
 
@@ -14,11 +15,11 @@ type SidebarProps = {
   page: WorkspacePage;
   onSelectPage: (page: WorkspacePage) => void;
   slideCount: number;
+  layoutCount: number;
+  outputCount: number;
   cameraActiveCount: number;
   cameraTotalCount: number;
   mediaCount: number;
-  overlayActiveCount: number;
-  runningTimerCount: number;
   obsConnected: boolean;
   broadcast: BroadcastStatus;
   liveSlideTitle: string;
@@ -37,6 +38,7 @@ const navGroups: NavGroup[] = [
     items: [
       { id: "live", icon: "◉", label: "Live Desk", sub: "Cues · Switcher · On-air" },
       { id: "cameras", icon: "🎥", label: "Cameras", sub: "Multi-cam · PTZ · Tally" },
+      { id: "layouts", icon: "⊞", label: "Layouts", sub: "Custom screen builder" },
       { id: "studio", icon: "◧", label: "Studio Mixer", sub: "Compositor · Audio · Rec" },
     ],
   },
@@ -45,13 +47,13 @@ const navGroups: NavGroup[] = [
     items: [
       { id: "presentation", icon: "▤", label: "Presentations", sub: "Slides · Songs · Bible" },
       { id: "media", icon: "◫", label: "Media Bin", sub: "Images · Video · Audio" },
-      { id: "timers", icon: "◷", label: "Timers & Overlays", sub: "Clocks · Alerts · Lower 3rd" },
     ],
   },
   {
     label: "OUTPUT & GEAR",
     items: [
-      { id: "outputs", icon: "▣", label: "Screens & Remote", sub: "Audience · Stage · Phone" },
+      { id: "outputs-control", icon: "⊞", label: "Outputs", sub: "Audience · Stage · Back" },
+      { id: "outputs", icon: "▣", label: "Screens & Remote", sub: "Mobile remote · Links" },
       { id: "obs", icon: "▦", label: "OBS Bridge", sub: "External WebSocket" },
     ],
   },
@@ -61,11 +63,11 @@ export function Sidebar({
   page,
   onSelectPage,
   slideCount,
+  layoutCount,
+  outputCount,
   cameraActiveCount,
   cameraTotalCount,
   mediaCount,
-  overlayActiveCount,
-  runningTimerCount,
   obsConnected,
   broadcast,
   liveSlideTitle,
@@ -82,15 +84,13 @@ export function Sidebar({
               let badge = "";
               let tone = "";
               if (item.id === "presentation") badge = String(slideCount);
+              if (item.id === "layouts") badge = String(layoutCount);
+              if (item.id === "outputs-control" && outputCount > 0) badge = String(outputCount);
               if (item.id === "cameras") {
                 badge = cameraActiveCount > 0 ? `${cameraActiveCount}/${cameraTotalCount}` : String(cameraTotalCount);
                 if (cameraActiveCount > 0) tone = "ok-text";
               }
               if (item.id === "media" && mediaCount > 0) badge = String(mediaCount);
-              if (item.id === "timers" && overlayActiveCount + runningTimerCount > 0) {
-                badge = String(overlayActiveCount + runningTimerCount);
-                tone = "ok-text";
-              }
               if (item.id === "obs" && obsConnected) {
                 badge = "ON";
                 tone = "ok-text";

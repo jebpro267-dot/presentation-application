@@ -62,10 +62,12 @@ function wrapText(
 export class StudioCompositor {
   private programCanvas: HTMLCanvasElement;
   private previewCanvas: HTMLCanvasElement;
+  private mirrorCanvas: HTMLCanvasElement | null = null;
   private offscreenA: HTMLCanvasElement;
   private offscreenB: HTMLCanvasElement;
   private chromaCanvas: HTMLCanvasElement;
   private imageCache = new Map<string, HTMLImageElement>();
+  private mjpegCache = new Map<string, { img: HTMLImageElement; failedAt: number }>();
   private videoCache = new Map<string, HTMLVideoElement>();
   private streamCache = new Map<string, { stream: MediaStream; video: HTMLVideoElement }>();
   private rafId: number | null = null;
@@ -118,6 +120,27 @@ export class StudioCompositor {
       next.profile.height !== this.ctxData.profile.height;
     this.ctxData = next;
     if (dimChanged) this.syncDimensions();
+  }
+
+  setMirrorCanvas(canvas: HTMLCanvasElement | null): void {
+    this.mirrorCanvas = canvas;
+    if (canvas) {
+      canvas.width = this.programCanvas.width;
+      canvas.height = this.programCanvas.height;
+    }
+  }
+
+  private copyToMirror(): void {
+    const mirror = this.mirrorCanvas;
+    if (!mirror) return;
+    if (mirror.width !== this.programCanvas.width || mirror.height !== this.programCanvas.height) {
+      mirror.width = this.programCanvas.width;
+      mirror.height = this.programCanvas.height;
+    }
+    const mctx = mirror.getContext("2d");
+    if (!mctx) return;
+    mctx.clearRect(0, 0, mirror.width, mirror.height);
+    mctx.drawImage(this.programCanvas, 0, 0, mirror.width, mirror.height);
   }
 
   private syncDimensions(): void {
@@ -215,6 +238,30 @@ export class StudioCompositor {
       this.imageCache.set(url, img);
     }
     return img.complete && img.naturalWidth > 0 ? img : null;
+  }
+
+  /**
+   * Infinite MJPEG streams (like DroidCam) keep img.complete === false forever,
+   * so check naturalWidth > 0 instead. Uses the same-origin CORS proxy URL
+   * first so Canvas2D stays untainted for recording, replay buffer, and WHIP.
+   */
+  private getMjpegImage(proxyUrl: string | undefined, rawUrl: string): HTMLImageElement | null {
+    const key = proxyUrl || rawUrl;
+    let entry = this.mjpegCache.get(key);
+    const now = Date.now();
+    if (!entry || (entry.failedAt > 0 && now - entry.failedAt > 3000)) {
+      const img = new Image();
+      const record = { img, failedAt: 0 };
+      img.onerror = () => {
+        record.failedAt = Date.now();
+      };
+      if (proxyUrl) img.crossOrigin = "anonymous";
+      img.src = key;
+      entry = record;
+      this.mjpegCache.set(key, record);
+    }
+    if (entry.failedAt > 0) return null;
+    return entry.img.naturalWidth > 0 ? entry.img : null;
   }
 
   private getVideo(url: string): HTMLVideoElement | null {
@@ -339,6 +386,152 @@ export class StudioCompositor {
     ctx.translate(-cx, -cy);
 
     switch (source.kind) {
+      case "layout": {
+        const layout =
+          (source.layoutId
+            ? this.ctxData.stageState.customLayouts?.find((l) => l.id === source.layoutId)
+            : null) ?? this.ctxData.stageState.activeLayout;
+        if (!layout) {
+          ctx.fillStyle = "#121722";
+          ctx.fillRect(x, y, w, h);
+          ctx.fillStyle = "#7e8a9a";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.font = `600 ${Math.max(14, Math.round(h * 0.045))}px Inter, system-ui, sans-serif`;
+          ctx.fillText("Layout not found — choose one in Inspector", x + w / 2, y + h / 2);
+          break;
+        }
+        if (layout.background && layout.background !== "transparent") {
+          ctx.fillStyle = layout.background;
+          ctx.fillRect(x, y, w, h);
+        }
+        const sorted = [...layout.regions].filter((r) => r.visible).sort((a, b) => a.zIndex - b.zIndex);
+        for (const r of sorted) {
+          const rx = x + (r.x / 100) * w;
+          const ry = y + (r.y / 100) * h;
+          const rw = (r.width / 100) * w;
+          const rh = (r.height / 100) * h;
+          ctx.save();
+          ctx.globalAlpha *= r.opacity;
+          if (r.borderRadius && r.borderRadius > 0) {
+            const rad = Math.min(r.borderRadius * (w / 1280), rw / 2, rh / 2);
+            ctx.beginPath();
+            ctx.roundRect(rx, ry, rw, rh, rad);
+            ctx.clip();
+          }
+          if (r.background && r.background !== "transparent" && r.kind !== "presentation") {
+            ctx.fillStyle = r.background;
+            ctx.fillRect(rx, ry, rw, rh);
+          }
+          if (r.kind === "presentation" || r.kind === "text" || r.kind === "presentation-title" || r.kind === "presentation-body") {
+            this.drawSlideLayer(ctx, rx, ry, rw, rh, {
+              showTitle: r.kind === "presentation-title" || ((r.kind === "presentation" || r.kind === "text") && r.showTitle !== false),
+              showBody: r.kind === "presentation-body" || ((r.kind === "presentation" || r.kind === "text") && r.showBody !== false),
+              showBg: r.kind === "presentation" && r.showBackground !== false,
+              textColor: r.textColor,
+              textAlign: r.textAlign,
+            });
+          } else if (r.kind === "camera" || r.kind === "screen-share") {
+            const slotKey = r.slotName || r.label || "Camera A";
+            const camId = this.ctxData.stageState.cameraBindings?.[slotKey] || r.cameraId;
+            const hubFeed = camId ? cameraHub.getDrawSource(camId) : null;
+            if (hubFeed) {
+              this.drawMediaFit(ctx, hubFeed.source, hubFeed.width, hubFeed.height, rx, ry, rw, rh, r.fit === "fill" ? "stretch" : (r.fit ?? "cover"), source);
+            } else {
+              const entry = camId ? cameraHub.getEntry(camId) : undefined;
+              if (entry?.mjpegUrl) {
+                const mjpegImg = this.getMjpegImage(entry.proxyUrl, entry.mjpegUrl);
+                if (mjpegImg) {
+                  this.drawMediaFit(ctx, mjpegImg, mjpegImg.naturalWidth, mjpegImg.naturalHeight, rx, ry, rw, rh, r.fit === "fill" ? "stretch" : (r.fit ?? "cover"), source);
+                } else {
+                  ctx.fillStyle = "#121822";
+                  ctx.fillRect(rx, ry, rw, rh);
+                  ctx.fillStyle = "#8aa0b2";
+                  ctx.textAlign = "center";
+                  ctx.textBaseline = "middle";
+                  ctx.font = `600 ${Math.max(12, Math.round(rh * 0.08))}px Inter, system-ui, sans-serif`;
+                  ctx.fillText(`DroidCam · Connecting…`, rx + rw / 2, ry + rh / 2);
+                }
+              } else {
+                ctx.fillStyle = "#121822";
+                ctx.fillRect(rx, ry, rw, rh);
+                ctx.fillStyle = "#7b8a9b";
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.font = `600 ${Math.max(12, Math.round(rh * 0.08))}px Inter, system-ui, sans-serif`;
+                ctx.fillText(camId ? `${slotKey} · Start in Cameras` : `${slotKey} · Unassigned`, rx + rw / 2, ry + rh / 2);
+              }
+            }
+          } else if (r.kind === "logo") {
+            const srcUrl = r.removeBg && r.processedMediaUrl ? r.processedMediaUrl : r.mediaUrl;
+            if (srcUrl) {
+              const img = this.getImage(srcUrl);
+              if (img) this.drawMediaFit(ctx, img, img.naturalWidth, img.naturalHeight, rx, ry, rw, rh, "contain", source);
+            }
+          } else if (r.kind === "media" && r.mediaUrl) {
+            if (r.mediaType === "video") {
+              const vid = this.getVideo(r.mediaUrl);
+              if (vid) this.drawMediaFit(ctx, vid, vid.videoWidth, vid.videoHeight, rx, ry, rw, rh, r.fit === "fill" ? "stretch" : (r.fit ?? "cover"), source);
+            } else {
+              const img = this.getImage(r.mediaUrl);
+              if (img) this.drawMediaFit(ctx, img, img.naturalWidth, img.naturalHeight, rx, ry, rw, rh, r.fit === "fill" ? "stretch" : (r.fit ?? "cover"), source);
+            }
+          } else if (r.kind === "clock") {
+            const str = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: r.clock24h === false });
+            ctx.fillStyle = r.textColor || "#e6f5ee";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.font = `700 ${Math.max(12, Math.round(rh * 0.42))}px ui-monospace, Menlo, monospace`;
+            ctx.fillText(str, rx + rw / 2, ry + rh / 2);
+          } else if (r.kind === "timer") {
+            const timers = this.ctxData.stageState.timers ?? [];
+            const picked = (r.timerId ? timers.find((t) => t.id === r.timerId) : undefined) ?? timers.find((t) => t.running) ?? timers[0];
+            if (picked) {
+              const nowMs = Date.now();
+              const elapsed = picked.running && picked.startedAt ? (nowMs - picked.startedAt) / 1000 : 0;
+              const tot = (picked.accumulatedSec ?? 0) + elapsed;
+              const sec = picked.kind === "stopwatch" ? tot : Math.max(0, picked.durationSec - tot);
+              const mm = Math.floor(sec / 60);
+              const ss = Math.floor(sec % 60);
+              ctx.fillStyle = r.textColor || "#e6f5ee";
+              ctx.textAlign = "center";
+              ctx.textBaseline = "middle";
+              ctx.font = `700 ${Math.max(12, Math.round(rh * 0.42))}px ui-monospace, Menlo, monospace`;
+              ctx.fillText(`${String(mm).padStart(2, "0")}:${String(ss).padStart(2, "0")}`, rx + rw / 2, ry + rh / 2);
+            }
+          } else if (r.kind === "next-slide") {
+            const next = this.ctxData.stageState.nextSlide;
+            ctx.fillStyle = r.textColor || "#dce4ee";
+            ctx.textAlign = "left";
+            ctx.textBaseline = "top";
+            ctx.font = `700 ${Math.max(11, Math.round(rh * 0.14))}px Inter, system-ui, sans-serif`;
+            ctx.fillText(`NEXT: ${next?.title || "End of rundown"}`, rx + rw * 0.05, ry + rh * 0.12);
+          } else if (r.kind === "notes") {
+            const notes = this.ctxData.stageState.slide?.notes || "No notes";
+            ctx.fillStyle = r.textColor || "#f6d591";
+            ctx.textAlign = "left";
+            ctx.textBaseline = "top";
+            const px = Math.max(11, Math.round(rh * 0.13));
+            ctx.font = `500 ${px}px Inter, system-ui, sans-serif`;
+            wrapText(ctx, notes, rw * 0.9).slice(0, 4).forEach((ln, idx) => ctx.fillText(ln, rx + rw * 0.05, ry + rh * 0.1 + idx * px * 1.3));
+          } else if (r.kind === "stage-message") {
+            const msg = this.ctxData.stageState.stageMessage;
+            if (msg?.active && msg.text) {
+              ctx.fillStyle = msg.urgent ? "#641b1e" : "#1a382c";
+              ctx.fillRect(rx, ry, rw, rh);
+              ctx.fillStyle = "#fff";
+              ctx.textAlign = "center";
+              ctx.textBaseline = "middle";
+              ctx.font = `700 ${Math.max(13, Math.round(rh * 0.34))}px Inter, system-ui, sans-serif`;
+              ctx.fillText(msg.text, rx + rw / 2, ry + rh / 2);
+            }
+          } else if (r.kind === "overlays") {
+            this.drawOverlaysLayer(ctx, rx, ry, rw, rh);
+          }
+          ctx.restore();
+        }
+        break;
+      }
       case "color": {
         if (source.colorEnd) {
           const grad = ctx.createLinearGradient(x, y, x + w, y + h);
@@ -368,6 +561,14 @@ export class StudioCompositor {
             source,
           );
           break;
+        }
+        const hubEntry = source.cameraId ? cameraHub.getEntry(source.cameraId) : undefined;
+        if (hubEntry?.mjpegUrl) {
+          const mjpegImg = this.getMjpegImage(hubEntry.proxyUrl, hubEntry.mjpegUrl);
+          if (mjpegImg) {
+            this.drawMediaFit(ctx, mjpegImg, mjpegImg.naturalWidth, mjpegImg.naturalHeight, x, y, w, h, source.fit, source);
+            break;
+          }
         }
         const stream = this.streamCache.get(source.id);
         if (stream && stream.video.readyState >= 2) {
@@ -459,7 +660,20 @@ export class StudioCompositor {
     ctx.restore();
   }
 
-  private drawSlideLayer(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void {
+  private drawSlideLayer(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    overrides?: {
+      showTitle?: boolean;
+      showBody?: boolean;
+      showBg?: boolean;
+      textColor?: string;
+      textAlign?: "left" | "center" | "right";
+    },
+  ): void {
     const state = this.ctxData.stageState;
     const clear = state.clearState;
     if (clear?.blackout) {
@@ -483,7 +697,8 @@ export class StudioCompositor {
     const layout = state.liveLayout ?? "center";
 
     // Background
-    if (els.background && !clear?.clearBackground) {
+    const allowBg = overrides?.showBg !== false && els.background && !clear?.clearBackground;
+    if (allowBg) {
       if (slide.backgroundEnd) {
         const rad = ((slide.backgroundAngle ?? 135) * Math.PI) / 180;
         const dx = Math.cos(rad) * w * 0.5;
@@ -528,14 +743,15 @@ export class StudioCompositor {
 
     if (clear?.clearText) return;
 
-    const showTitle = els.title && layout !== "lyrics" && Boolean(slide.title);
-    const showBody = els.body && layout !== "title-only" && Boolean(slide.body);
+    const showTitle = (overrides?.showTitle ?? true) && els.title && layout !== "lyrics" && Boolean(slide.title);
+    const showBody = (overrides?.showBody ?? true) && els.body && layout !== "title-only" && Boolean(slide.body);
     const padX = w * 0.08;
     const textW = w - padX * 2;
-    const align = slide.textAlign || "center";
+    const align = overrides?.textAlign || slide.textAlign || "center";
     const textX = align === "left" ? x + padX : align === "right" ? x + w - padX : x + w / 2;
 
-    const scale = h / 1080;
+    // Scale font proportionally to region height (prevents huge text inside small regions)
+    const scale = Math.max(0.25, h / 1080);
     const titlePx = Math.round(((slide.fontSize || 64) * 1.15) * scale);
     const bodyPx = Math.round(((slide.fontSize || 52) * (layout === "lyrics" ? 1.12 : 0.72)) * scale);
 
@@ -561,7 +777,7 @@ export class StudioCompositor {
       ctx.restore();
     }
 
-    ctx.fillStyle = slide.textColor || "#ffffff";
+    ctx.fillStyle = overrides?.textColor || slide.textColor || "#ffffff";
     if (showTitle) {
       ctx.font = `${slide.fontWeight || 700} ${titlePx}px ${slide.fontFamily || "Inter, system-ui, sans-serif"}`;
       for (const line of titleLines) {
@@ -712,13 +928,17 @@ export class StudioCompositor {
     this.renderSceneToCanvas(this.previewCanvas, this.ctxData.previewScene);
 
     // Respect freeze on Program output
-    if (this.ctxData.freeze) return;
+    if (this.ctxData.freeze) {
+      this.copyToMirror();
+      return;
+    }
 
     if (this.transition) {
       const t = Math.min(1, (now - this.transition.startedAt) / Math.max(1, this.transition.durationMs));
       this.renderSceneToCanvas(this.offscreenA, this.transition.fromScene);
       this.renderSceneToCanvas(this.offscreenB, this.transition.toScene);
       this.renderComposite(this.programCanvas, this.offscreenA, this.offscreenB, this.transition.kind, t);
+      this.copyToMirror();
       if (t >= 1) this.transition = null;
       return;
     }
@@ -733,10 +953,36 @@ export class StudioCompositor {
         this.ctxData.transitionKind,
         this.ctxData.tBarProgress,
       );
+      this.copyToMirror();
       return;
     }
 
     this.renderSceneToCanvas(this.programCanvas, this.ctxData.programScene);
+
+    // Ensure global Blackout / Logo screen override Program even on camera-only scenes
+    const clear = this.ctxData.stageState.clearState;
+    if (clear?.blackout) {
+      const pctx = this.programCanvas.getContext("2d");
+      if (pctx) {
+        pctx.fillStyle = "#000000";
+        pctx.fillRect(0, 0, this.programCanvas.width, this.programCanvas.height);
+      }
+    } else if (clear?.showLogo) {
+      const pctx = this.programCanvas.getContext("2d");
+      if (pctx) {
+        const w = this.programCanvas.width;
+        const h = this.programCanvas.height;
+        pctx.fillStyle = "#0b1118";
+        pctx.fillRect(0, 0, w, h);
+        pctx.fillStyle = "#7ec4aa";
+        pctx.textAlign = "center";
+        pctx.textBaseline = "middle";
+        pctx.font = `800 ${Math.round(h * 0.11)}px Inter, system-ui, sans-serif`;
+        pctx.fillText(this.ctxData.stageState.logoText || "STAGEDESK", w / 2, h / 2);
+      }
+    }
+
+    this.copyToMirror();
   }
 
   captureSnapshot(): Blob | Promise<Blob | null> {
@@ -943,6 +1189,7 @@ export class StudioCompositor {
     }
     this.videoCache.clear();
     this.imageCache.clear();
+    this.mjpegCache.clear();
   }
 }
 

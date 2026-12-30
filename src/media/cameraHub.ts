@@ -23,6 +23,8 @@ export type LiveCameraEntry = {
   stream: MediaStream | null;
   video: HTMLVideoElement | null;
   canvas: HTMLCanvasElement | null;
+  mjpegUrl?: string;
+  proxyUrl?: string;
   status: "off" | "starting" | "live" | "error";
   error?: string;
   activeLabel?: string;
@@ -30,6 +32,30 @@ export type LiveCameraEntry = {
   ptzValues: PtzValues;
   barsTimer?: number;
 };
+
+export function toDroidCamProxyUrl(rawUrl: string): string {
+  if (typeof window === "undefined" || !window.location.protocol.startsWith("http")) {
+    return "";
+  }
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "http:") return "";
+    return `/api/droidcam-proxy?url=${encodeURIComponent(rawUrl)}`;
+  } catch {
+    return "";
+  }
+}
+
+export function buildDroidCamUrl(slot: CameraSlot): string {
+  if (slot.mediaUrl?.trim()) return slot.mediaUrl.trim();
+  const host = (slot.droidcamHost ?? "").trim();
+  if (!host) return "";
+  if (/^https?:\/\//i.test(host)) return host;
+  const port = slot.droidcamPort ?? 4747;
+  const rawPath = (slot.droidcamPath ?? "/video").trim() || "/video";
+  const path = rawPath.startsWith("/") ? rawPath : `/${rawPath}`;
+  return `http://${host}:${port}${path}`;
+}
 
 type Listener = () => void;
 
@@ -201,6 +227,19 @@ export class CameraHub {
         }
         entry.status = "live";
         entry.activeLabel = "Color Bars Test Feed";
+        this.emit();
+        return;
+      }
+
+      if (slot.kind === "droidcam") {
+        const url = buildDroidCamUrl(slot);
+        if (!url) {
+          throw new Error("Enter your phone's DroidCam IP address (e.g. 192.168.0.105) first.");
+        }
+        entry.mjpegUrl = url;
+        entry.proxyUrl = toDroidCamProxyUrl(url) || undefined;
+        entry.status = "live";
+        entry.activeLabel = `DroidCam · ${url}`;
         this.emit();
         return;
       }
